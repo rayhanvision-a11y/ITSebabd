@@ -1,0 +1,89 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String              @id @default(cuid())
+  name         String
+  email        String              @unique
+  phone        String?
+  shopCode     String?             @unique
+  passwordHash String
+  role         String              @default("USER") // "ADMIN" | "USER"
+  credits      Int                 @default(10)
+  plan         String              @default("FREE") // "FREE" | "PRO"
+  dailyUsage   Int                 @default(0)
+  lastUsageDay String?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  transactions CreditTransaction[]
+  drops        PrintDrop[]
+}
+
+model PrintDrop {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  senderName  String
+  senderPhone String?
+  fileType    String   @default("DOCUMENT") // "PHOTO" | "NID" | "DOCUMENT"
+  fileName    String
+  mimeType    String
+  fileUrl     String
+  copies      Int      @default(1)
+  colorMode   String   @default("COLOR") // "COLOR" | "BW"
+  note        String?
+  printed     Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
+
+model CreditTransaction {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amount    Int
+  reason    String
+  createdAt DateTime @default(now())
+}
+
+model JobCircular {
+  id        String   @id @default(cuid())
+  org       String
+  post      String
+  vacancies String   @default("উল্লেখ নেই")
+  category  String   @default("সরকারি")
+  startDate String?
+  endDate   String?
+  deadline  String
+  url       String
+  noticeUrl String?
+  createdAt DateTime @default(now())
+}
+
+model PaymentRequest {
+  id            String   @id @default(cuid())
+  userEmail     String?
+  planId        String
+  planName      String
+  amountBdt     Int
+  paymentMethod String
+  senderNumber  String?
+  trxId         String?
+  status        String   @default("PENDING") // "PENDING" | "APPROVED"
+  createdAt     DateTime @default(now())
+}
+
+model ImportantLink {
+  id        String   @id @default(cuid())
+  title     String
+  desc      String
+  cat       String
+  image     String?
+  url       String   @unique
+  createdAt DateTime @default(now())
+}
