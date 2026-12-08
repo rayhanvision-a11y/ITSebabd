@@ -1,5 +1,5 @@
 {
   "framework": "nextjs",
-  "buildCommand": "npx prisma generate --schema=prisma/schema.postgres.prisma && npx prisma db push --schema=prisma/schema.postgres.prisma --skip-generate && next build",
+  "buildCommand": "npx prisma generate --schema=prisma/schema.postgres.prisma && next build",
   "installCommand": "npm install"
 }

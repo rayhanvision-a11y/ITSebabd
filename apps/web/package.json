@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "vercel-build": "prisma generate --schema=prisma/schema.postgres.prisma && prisma db push --schema=prisma/schema.postgres.prisma --skip-generate && next build",
+    "vercel-build": "prisma generate --schema=prisma/schema.postgres.prisma && next build",
     "db:push:pg": "prisma db push --schema=prisma/schema.postgres.prisma --skip-generate",
     "db:gen:pg": "prisma generate --schema=prisma/schema.postgres.prisma",
     "db:gen:sqlite": "prisma generate --schema=prisma/schema.prisma",
