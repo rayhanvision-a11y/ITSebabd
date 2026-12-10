@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Sparkles,
   ChevronDown,
@@ -68,6 +68,7 @@ const ICONS = {
 
 export function Navbar() {
   const pathname = usePathname();
+  const router = useRouter();
   const [megaOpen, setMegaOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [dark, setDark] = useState(false);
@@ -75,7 +76,10 @@ export function Navbar() {
   const navRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    setDark(document.documentElement.classList.contains("dark"));
+    const id = setTimeout(() => {
+      setDark(document.documentElement.classList.contains("dark"));
+    }, 0);
+    return () => clearTimeout(id);
   }, []);
 
   const toggleTheme = () => {
@@ -87,8 +91,11 @@ export function Navbar() {
   };
 
   useEffect(() => {
-    setMegaOpen(false);
-    setMobileOpen(false);
+    const id = setTimeout(() => {
+      setMegaOpen(false);
+      setMobileOpen(false);
+    }, 0);
+    return () => clearTimeout(id);
   }, [pathname]);
 
   useEffect(() => {
@@ -101,7 +108,8 @@ export function Navbar() {
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
     setUser(null);
-    window.location.href = "/";
+    router.push("/");
+    router.refresh();
   };
 
   useEffect(() => {

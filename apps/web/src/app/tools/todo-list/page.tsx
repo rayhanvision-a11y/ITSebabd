@@ -15,8 +15,11 @@ export default function TodoListPage() {
   const [text, setText] = useState("");
 
   useEffect(() => {
-    const saved = localStorage.getItem("revus_todos");
-    if (saved) setTodos(JSON.parse(saved));
+    const id = setTimeout(() => {
+      const saved = localStorage.getItem("revus_todos");
+      if (saved) setTodos(JSON.parse(saved));
+    }, 0);
+    return () => clearTimeout(id);
   }, []);
 
   const save = (next: TodoItem[]) => {

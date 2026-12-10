@@ -19,8 +19,11 @@ export default function ItHisabPage() {
   const [type, setType] = useState<"income" | "expense">("income");
 
   useEffect(() => {
-    const saved = localStorage.getItem("revus_hisab_entries");
-    if (saved) setEntries(JSON.parse(saved));
+    const id = setTimeout(() => {
+      const saved = localStorage.getItem("revus_hisab_entries");
+      if (saved) setEntries(JSON.parse(saved));
+    }, 0);
+    return () => clearTimeout(id);
   }, []);
 
   const saveEntries = (next: Entry[]) => {

@@ -80,9 +80,14 @@ export default function QrPrintInboxPage() {
   }, []);
 
   useEffect(() => {
-    fetchInbox();
+    const init = setTimeout(() => {
+      void fetchInbox();
+    }, 0);
     const timer = setInterval(fetchInbox, 5000);
-    return () => clearInterval(timer);
+    return () => {
+      clearTimeout(init);
+      clearInterval(timer);
+    };
   }, [fetchInbox]);
 
   const uploadUrl =

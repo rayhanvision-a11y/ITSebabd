@@ -83,7 +83,10 @@ export default function AdminDashboardPage() {
   }, []);
 
   useEffect(() => {
-    loadAll();
+    const id = setTimeout(() => {
+      void loadAll();
+    }, 0);
+    return () => clearTimeout(id);
   }, [loadAll]);
 
   const adjustCredits = async (userId: string, creditDelta: number) => {

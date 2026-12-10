@@ -24,9 +24,16 @@ import {
   ImagePlus,
   ArrowLeft,
   Wand2,
+  Copy,
+  Eye,
+  X,
+  ScanText,
+  Check,
+  Send,
 } from "lucide-react";
 import { NidCropModal } from "@/components/NidCropModal";
 import { autoCropNidImage } from "@/lib/nidAutoCrop";
+import { extractNidSoftCopy, type NidExtractedData } from "@/lib/nidOcr";
 
 interface SideConfig {
   rawUrl: string;
@@ -166,6 +173,14 @@ export default function NidPrintReadyPage() {
   const [printLayout, setPrintLayout] = useState<"side-by-side" | "stacked">(
     "side-by-side"
   );
+  const [copiesPerPage, setCopiesPerPage] = useState<number>(1);
+  const [sheetModalUrl, setSheetModalUrl] = useState<string | null>(null);
+  const [ocrOpen, setOcrOpen] = useState(false);
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState({ status: "", pct: 0 });
+  const [ocrData, setOcrData] = useState<NidExtractedData | null>(null);
+  const [ocrCopiedKey, setOcrCopiedKey] = useState<string | null>(null);
+  const [ocrSentToAutofill, setOcrSentToAutofill] = useState(false);
   const [zoom, setZoom] = useState(100);
   const [printPreviewUrl, setPrintPreviewUrl] = useState<string | null>(null);
   const [cropModal, setCropModal] = useState<{
@@ -176,6 +191,7 @@ export default function NidPrintReadyPage() {
   const frontInputRef = useRef<HTMLInputElement | null>(null);
   const backInputRef = useRef<HTMLInputElement | null>(null);
   const addSetInputRef = useRef<HTMLInputElement | null>(null);
+  const nextSetIdRef = useRef(2);
 
   const activeSet = sets[activeSetIdx] ?? sets[0];
 
@@ -198,18 +214,28 @@ export default function NidPrintReadyPage() {
   };
 
   const handleAddNewSet = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const rawUrl = URL.createObjectURL(file);
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
     e.target.value = "";
-    const { croppedUrl } = await autoCropNidImage(rawUrl);
-    const newSet: NidSet = {
-      id: `set-${sets.length + 1}`,
-      front: { ...DEFAULT_SIDE(rawUrl), croppedUrl },
-      back: null,
-    };
-    setSets((prev) => [...prev, newSet]);
-    setActiveSetIdx(sets.length);
+    const created: NidSet[] = [];
+    for (const file of files) {
+      const rawUrl = URL.createObjectURL(file);
+      const { croppedUrl } = await autoCropNidImage(rawUrl);
+      const nextId = nextSetIdRef.current++;
+      created.push({
+        id: `set-${nextId}`,
+        front: { ...DEFAULT_SIDE(rawUrl), croppedUrl },
+        back: null,
+      });
+    }
+    setSets((prev) => {
+      const hasOnlyEmpty =
+        prev.length === 1 && !prev[0].front && !prev[0].back;
+      const base = hasOnlyEmpty ? [] : prev;
+      const merged = [...base, ...created];
+      setActiveSetIdx(merged.length - 1);
+      return merged;
+    });
   };
 
   const runAutoCropSelected = async () => {
@@ -282,6 +308,119 @@ export default function NidPrintReadyPage() {
   const clearAllSets = () => {
     setSets([{ id: "set-1", front: null, back: null }]);
     setActiveSetIdx(0);
+    setCopiesPerPage(1);
+  };
+
+  const duplicateSet = (idx: number) => {
+    const src = sets[idx];
+    if (!src) return;
+    const nextId = nextSetIdRef.current++;
+    const cloned: NidSet = {
+      id: `set-${nextId}`,
+      front: src.front ? { ...src.front } : null,
+      back: src.back ? { ...src.back } : null,
+    };
+    setSets((prev) => [...prev, cloned]);
+    setActiveSetIdx(sets.length);
+  };
+
+  const removeSet = (idx: number) => {
+    if (sets.length <= 1) return;
+    setSets((prev) => prev.filter((_, i) => i !== idx));
+    setActiveSetIdx((prev) => Math.max(0, Math.min(prev, sets.length - 2)));
+  };
+
+  const openA4SheetPreview = async () => {
+    const sheet = await buildPrintSheetCanvas();
+    setSheetModalUrl(sheet.toDataURL("image/png"));
+  };
+
+  const runNidOcrExtract = async () => {
+    const frontUrl = activeSet?.front?.croppedUrl ?? null;
+    const backUrl = activeSet?.back?.croppedUrl ?? null;
+    if (!frontUrl && !backUrl) {
+      alert("প্রথমে অন্তত NID-এর ফ্রন্ট বা ব্যাক ছবি আপলোড করুন।");
+      return;
+    }
+    setOcrOpen(true);
+    setOcrLoading(true);
+    setOcrSentToAutofill(false);
+    setOcrProgress({ status: "প্রস্তুত হচ্ছে...", pct: 5 });
+    try {
+      const result = await extractNidSoftCopy(frontUrl, backUrl, (status, pct) => {
+        setOcrProgress({ status, pct });
+      });
+      setOcrData(result);
+    } catch {
+      setOcrProgress({ status: "ডাটা পড়তে সমস্যা হয়েছে, আবার চেষ্টা করুন।", pct: 0 });
+    } finally {
+      setOcrLoading(false);
+    }
+  };
+
+  const copyOcrField = (key: string, value: string) => {
+    navigator.clipboard.writeText(value);
+    setOcrCopiedKey(key);
+    setTimeout(() => setOcrCopiedKey(null), 1500);
+  };
+
+  const formatAllOcrText = (d: NidExtractedData) =>
+    [
+      `নাম (বাংলা): ${d.nameBn || "-"}`,
+      `Name (English): ${d.nameEn || "-"}`,
+      `পিতা: ${d.father || "-"}`,
+      `মাতা: ${d.mother || "-"}`,
+      `Date of Birth: ${d.dob || "-"}`,
+      `NID Number: ${d.nidNo || "-"}`,
+      d.address ? `ঠিকানা: ${d.address}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+  const downloadOcrTxt = () => {
+    if (!ocrData) return;
+    const blob = new Blob([formatAllOcrText(ocrData)], {
+      type: "text/plain;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `nid-softcopy-${ocrData.nidNo || "data"}.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const sendOcrToJobAutofill = () => {
+    if (!ocrData) return;
+    const profilePayload = {
+      name: ocrData.nameEn || ocrData.nameBn,
+      father: ocrData.father,
+      mother: ocrData.mother,
+      dob: ocrData.dob,
+      nid: ocrData.nidNo,
+      phone: "",
+      email: "",
+      presentAddress: ocrData.address,
+      permanentAddress: ocrData.address,
+      sscRoll: "",
+      hscRoll: "",
+    };
+    try {
+      const listKey = "itsebabd_autofill_profiles";
+      const existingRaw = localStorage.getItem(listKey);
+      const existing = existingRaw ? JSON.parse(existingRaw) : [];
+      const newEntry = {
+        id: `nid-ocr-${nextSetIdRef.current++}`,
+        label: ocrData.nameEn || ocrData.nameBn || "NID কাস্টমার",
+        data: profilePayload,
+      };
+      const updated = Array.isArray(existing) ? [newEntry, ...existing] : [newEntry];
+      localStorage.setItem(listKey, JSON.stringify(updated));
+      localStorage.setItem("itsebabd_autofill_active", JSON.stringify(profilePayload));
+      setOcrSentToAutofill(true);
+    } catch {
+      // ignore storage errors
+    }
   };
 
   const activeReferenceSide: SideConfig | null =
@@ -303,20 +442,69 @@ export default function NidPrintReadyPage() {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, sw, sh);
 
-    const cw = Math.round(CARD_W_MM * MM_TO_PX);
-    const ch = Math.round(CARD_H_MM * MM_TO_PX);
-    const gapX = Math.round(8 * MM_TO_PX);
-    const gapY = Math.round(8 * MM_TO_PX);
-    const topMargin = Math.round(14 * MM_TO_PX);
+    const nonEmptySets = sets.filter((s) => s.front || s.back);
+    if (nonEmptySets.length === 0) return sheet;
+
+    // Build expanded list: if copiesPerPage > 1, repeat each non-empty set
+    const expandedSets: NidSet[] = [];
+    for (const s of nonEmptySets) {
+      for (let c = 0; c < copiesPerPage; c++) {
+        expandedSets.push(s);
+      }
+    }
 
     const tempCanvas = document.createElement("canvas");
-    let cursorY = topMargin;
+    const allSingleSided = expandedSets.every((s) => !(s.front && s.back));
 
-    for (let i = 0; i < sets.length; i++) {
-      const s = sets[i];
-      if (printLayout === "side-by-side" && sw >= cw * 2 + gapX + 40) {
-        if (cursorY + ch > sh - topMargin) break;
-        const startX = Math.round((sw - (cw * 2 + gapX)) / 2);
+    // Case 1: All cards are single-sided (e.g. front-only) -> 2-column grid (fits 2, 4, 6, 8 cards at full size!)
+    if (allSingleSided && printLayout === "side-by-side" && sw >= Math.round(CARD_W_MM * MM_TO_PX) * 2 + 60) {
+      const cols = 2;
+      const rows = Math.ceil(expandedSets.length / cols);
+      const marginMm = 10;
+      const gapMm = 6;
+      const availHMm = paper.hMm - marginMm * 2 - gapMm * Math.max(0, rows - 1);
+      const scale = Math.min(1, availHMm / (rows * CARD_H_MM));
+      const cw = Math.round(CARD_W_MM * scale * MM_TO_PX);
+      const ch = Math.round(CARD_H_MM * scale * MM_TO_PX);
+      const gapX = Math.round(gapMm * MM_TO_PX);
+      const gapY = Math.round(gapMm * MM_TO_PX);
+      const topMargin = Math.round(marginMm * MM_TO_PX);
+      const startX = Math.round((sw - (cw * cols + gapX * (cols - 1))) / 2);
+
+      for (let i = 0; i < expandedSets.length; i++) {
+        const side = expandedSets[i].front ?? expandedSets[i].back;
+        if (!side) continue;
+        const r = Math.floor(i / cols);
+        const col = i % cols;
+        const x = startX + col * (cw + gapX);
+        const y = topMargin + r * (ch + gapY);
+        if (y + ch > sh - 10) break;
+        await renderProcessedSideToCanvas(side, tempCanvas);
+        ctx.drawImage(tempCanvas, x, y, cw, ch);
+      }
+      return sheet;
+    }
+
+    // Case 2: Front + Back side-by-side rows (auto-scales neatly when 5-6 NID sets are on 1 A4 page)
+    if (printLayout === "side-by-side" && sw >= Math.round(CARD_W_MM * MM_TO_PX) * 2 + 40) {
+      const totalRows = expandedSets.length;
+      const marginMm = totalRows >= 5 ? 8 : 12;
+      const gapYMm = totalRows >= 5 ? 4.5 : 7;
+      const gapXMm = 7;
+      const availHMm = paper.hMm - marginMm * 2 - gapYMm * Math.max(0, totalRows - 1);
+      const scale = Math.min(1, availHMm / (totalRows * CARD_H_MM));
+
+      const cw = Math.round(CARD_W_MM * scale * MM_TO_PX);
+      const ch = Math.round(CARD_H_MM * scale * MM_TO_PX);
+      const gapX = Math.round(gapXMm * MM_TO_PX);
+      const gapY = Math.round(gapYMm * MM_TO_PX);
+      const topMargin = Math.round(marginMm * MM_TO_PX);
+      const startX = Math.round((sw - (cw * 2 + gapX)) / 2);
+
+      let cursorY = topMargin;
+      for (let i = 0; i < expandedSets.length; i++) {
+        const s = expandedSets[i];
+        if (cursorY + ch > sh - 10) break;
         if (s.front) {
           await renderProcessedSideToCanvas(s.front, tempCanvas);
           ctx.drawImage(tempCanvas, startX, cursorY, cw, ch);
@@ -326,25 +514,50 @@ export default function NidPrintReadyPage() {
           ctx.drawImage(tempCanvas, startX + cw + gapX, cursorY, cw, ch);
         }
         cursorY += ch + gapY;
-      } else {
-        const startX = Math.round((sw - cw) / 2);
-        if (s.front && cursorY + ch <= sh - topMargin) {
-          await renderProcessedSideToCanvas(s.front, tempCanvas);
-          ctx.drawImage(tempCanvas, startX, cursorY, cw, ch);
-          cursorY += ch + gapY;
-        }
-        if (s.back && cursorY + ch <= sh - topMargin) {
-          await renderProcessedSideToCanvas(s.back, tempCanvas);
-          ctx.drawImage(tempCanvas, startX, cursorY, cw, ch);
-          cursorY += ch + gapY;
-        }
       }
+      return sheet;
+    }
+
+    // Case 3: Stacked single-column layout (auto-scales to fit all cards on 1 page)
+    const allSides: SideConfig[] = [];
+    for (const s of expandedSets) {
+      if (s.front) allSides.push(s.front);
+      if (s.back) allSides.push(s.back);
+    }
+    const marginMm = 10;
+    const gapYMm = 5;
+    const availHMm = paper.hMm - marginMm * 2 - gapYMm * Math.max(0, allSides.length - 1);
+    const scale = Math.min(1, availHMm / (allSides.length * CARD_H_MM));
+    const cw = Math.round(CARD_W_MM * scale * MM_TO_PX);
+    const ch = Math.round(CARD_H_MM * scale * MM_TO_PX);
+    const gapY = Math.round(gapYMm * MM_TO_PX);
+    let cursorY = Math.round(marginMm * MM_TO_PX);
+    const startX = Math.round((sw - cw) / 2);
+
+    for (const side of allSides) {
+      if (cursorY + ch > sh - 10) break;
+      await renderProcessedSideToCanvas(side, tempCanvas);
+      ctx.drawImage(tempCanvas, startX, cursorY, cw, ch);
+      cursorY += ch + gapY;
     }
 
     return sheet;
   };
 
   const downloadCardsPng = async () => {
+    const nonEmptyCount = sets.filter((s) => s.front || s.back).length;
+    if (nonEmptyCount === 0) return;
+
+    // When multiple copies or multiple NID sets exist, export the full A4 print sheet PNG
+    if (copiesPerPage > 1 || nonEmptyCount > 1) {
+      const sheet = await buildPrintSheetCanvas();
+      const link = document.createElement("a");
+      link.download = `nid-sheet-${paper.id}-${nonEmptyCount * copiesPerPage}-cards.png`;
+      link.href = sheet.toDataURL("image/png");
+      link.click();
+      return;
+    }
+
     const cw = Math.round(CARD_W_MM * MM_TO_PX);
     const ch = Math.round(CARD_H_MM * MM_TO_PX);
     const gap = 24;
@@ -422,9 +635,9 @@ export default function NidPrintReadyPage() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-[#0b1120] p-3 text-slate-100 sm:p-5 print:bg-white print:p-0">
+    <div className="min-h-[calc(100vh-4rem)] bg-slate-50 p-3 text-slate-900 dark:bg-slate-950 dark:text-slate-100 sm:p-5 print:bg-white print:p-0">
       {/* Top Green Header Bar */}
-      <div className="no-print mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-emerald-900 via-emerald-600 to-emerald-500 px-4 py-3 shadow-lg">
+      <div className="no-print mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-emerald-700 via-emerald-600 to-emerald-500 px-4 py-3 shadow-md">
         <div className="flex items-center gap-3">
           <Link
             href="/"
@@ -485,6 +698,22 @@ export default function NidPrintReadyPage() {
         {/* Right Export Buttons */}
         <div className="flex items-center gap-2">
           <button
+            onClick={runNidOcrExtract}
+            className="flex h-10 items-center gap-1.5 rounded-xl bg-amber-400 px-3 text-xs font-extrabold text-slate-950 shadow transition hover:bg-amber-300"
+            title="NID ছবি থেকে সব তথ্য টেক্সট (Soft Copy) করুন"
+          >
+            <ScanText className="h-4 w-4" />
+            <span className="hidden sm:inline">NID ডাটা টেক্সট (OCR)</span>
+          </button>
+          <button
+            onClick={openA4SheetPreview}
+            className="flex h-10 items-center gap-1.5 rounded-xl bg-slate-900/80 px-3 text-xs font-bold text-white shadow transition hover:bg-slate-900"
+            title="A4 পেজ প্রিভিউ দেখুন"
+          >
+            <Eye className="h-4 w-4" />
+            <span className="hidden sm:inline">A4 প্রিভিউ</span>
+          </button>
+          <button
             onClick={handleDirectPrint}
             className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500 text-white shadow transition hover:bg-indigo-600"
             title="Print Directly"
@@ -509,18 +738,18 @@ export default function NidPrintReadyPage() {
         </div>
       </div>
 
-      {/* Main 3-Column Dark Studio Workspace */}
+      {/* Main 3-Column Studio Workspace */}
       <div className="no-print mx-auto mt-4 grid max-w-[1440px] gap-4 lg:grid-cols-12">
         {/* Left Sidebar: NID কার্ডসমূহ */}
-        <aside className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#111827] p-4 lg:col-span-3">
+        <aside className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 lg:col-span-3">
           <div>
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-200">
-                NID কার্ডসমূহ
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                NID কার্ডসমূহ ({sets.length})
               </h2>
               <button
                 onClick={clearAllSets}
-                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-semibold text-rose-400 hover:bg-rose-500/20"
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-400"
               >
                 <Trash2 className="h-3 w-3" />
                 সব মুছুন
@@ -534,17 +763,43 @@ export default function NidPrintReadyPage() {
                   onClick={() => setActiveSetIdx(idx)}
                   className={`cursor-pointer rounded-xl border p-2.5 transition ${
                     idx === activeSetIdx
-                      ? "border-emerald-500 bg-emerald-500/10"
-                      : "border-slate-800 bg-slate-900/60 hover:border-slate-700"
+                      ? "border-emerald-500 bg-emerald-50/70 dark:bg-emerald-500/10"
+                      : "border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900/60 dark:hover:border-slate-700"
                   }`}
                 >
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
+                  <div className="mb-2 flex items-center justify-between gap-1">
+                    <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">
                       সেট {idx + 1} - ফ্রন্ট/ব্যাক
                     </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          duplicateSet(idx);
+                        }}
+                        title="এই সেট কপি করুন"
+                        className="inline-flex items-center gap-1 rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 shadow-xs ring-1 ring-slate-200 hover:bg-emerald-50 dark:bg-slate-800 dark:text-emerald-300 dark:ring-slate-700"
+                      >
+                        <Copy className="h-3 w-3" /> কপি
+                      </button>
+                      {sets.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeSet(idx);
+                          }}
+                          title="এই সেট মুছুন"
+                          className="rounded bg-rose-50 p-0.5 text-rose-600 hover:bg-rose-100 dark:bg-rose-500/15 dark:text-rose-400"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <div className="flex h-14 items-center justify-center overflow-hidden rounded border border-slate-700 bg-slate-950 text-[10px] text-slate-500">
+                    <div className="flex h-14 items-center justify-center overflow-hidden rounded border border-slate-200 bg-white text-[10px] text-slate-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-500">
                       {s.front ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
@@ -556,7 +811,7 @@ export default function NidPrintReadyPage() {
                         "ফ্রন্ট খালি"
                       )}
                     </div>
-                    <div className="flex h-14 items-center justify-center overflow-hidden rounded border border-slate-700 bg-slate-950 text-[10px] text-slate-500">
+                    <div className="flex h-14 items-center justify-center overflow-hidden rounded border border-slate-200 bg-white text-[10px] text-slate-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-500">
                       {s.back ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
@@ -576,28 +831,75 @@ export default function NidPrintReadyPage() {
 
           <button
             onClick={() => addSetInputRef.current?.click()}
-            className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 py-3 text-sm font-bold text-white shadow-lg transition hover:from-emerald-500 hover:to-emerald-400"
+            className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 py-3 text-sm font-bold text-white shadow-md transition hover:from-emerald-500 hover:to-emerald-400"
           >
             <Plus className="h-4 w-4" />
-            NID ছবি যোগ করুন
+            একাধিক NID যোগ করুন
           </button>
           <input
             ref={addSetInputRef}
             type="file"
             accept="image/*"
+            multiple
             onChange={handleAddNewSet}
             className="hidden"
           />
         </aside>
 
         {/* Center Canvas Workspace */}
-        <section className="flex flex-col items-center justify-between rounded-2xl border border-slate-800 bg-[#0d1322] p-5 lg:col-span-6">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-[#111827] p-4 shadow-xl">
+        <section className="flex flex-col items-center justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 lg:col-span-6">
+          {/* Prominent Multiple NID Single-Page Print Bar */}
+          <div className="mb-4 w-full rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-emerald-900 dark:text-emerald-200">
+                এক A4 পেজে মাল্টিপল NID প্রিন্ট (কপি সংখ্যা):
+              </span>
+              <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
+                মোট {sets.filter((s) => s.front || s.back).length * copiesPerPage}টি NID → ১ পেজে
+              </span>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5">
+                {[1, 2, 3, 4, 6].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setCopiesPerPage(n)}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                      copiesPerPage === n
+                        ? "border-emerald-600 bg-emerald-600 text-white shadow-xs"
+                        : "border-emerald-200 bg-white text-slate-700 hover:bg-emerald-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    }`}
+                  >
+                    {n} কপি
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={runNidOcrExtract}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
+                >
+                  <ScanText className="h-3.5 w-3.5" /> NID টেক্সট (OCR)
+                </button>
+                <button
+                  type="button"
+                  onClick={openA4SheetPreview}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                >
+                  <Eye className="h-3.5 w-3.5" /> A4 প্রিভিউ ও প্রিন্ট
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-slate-50/80 p-4 shadow-sm dark:border-slate-800 dark:bg-slate-950">
             <div className="mb-3 flex items-center justify-between">
-              <span className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-bold text-slate-200">
+              <span className="rounded-lg bg-slate-200 px-2.5 py-1 text-xs font-bold text-slate-800 dark:bg-slate-800 dark:text-slate-200">
                 সেট {activeSetIdx + 1}
               </span>
-              <span className="text-[11px] text-slate-400">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
                 Standard 85.6 × 54 mm
               </span>
             </div>
@@ -626,13 +928,13 @@ export default function NidPrintReadyPage() {
               ) : (
                 <div
                   onClick={() => frontInputRef.current?.click()}
-                  className="flex h-52 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-emerald-500/30 bg-[#0b151c] text-center transition hover:border-emerald-400"
+                  className="flex h-52 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-emerald-300 bg-white text-center transition hover:border-emerald-500 dark:border-emerald-500/30 dark:bg-slate-900"
                 >
-                  <ImagePlus className="h-7 w-7 text-emerald-400" />
-                  <p className="mt-2 text-xs font-semibold text-slate-300">
+                  <ImagePlus className="h-7 w-7 text-emerald-600 dark:text-emerald-400" />
+                  <p className="mt-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
                     ফ্রন্ট সাইড খালি
                   </p>
-                  <span className="mt-3 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-4 py-1.5 text-xs font-bold text-emerald-300">
+                  <span className="mt-3 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-1.5 text-xs font-bold text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300">
                     + ফ্রন্ট আপলোড করুন
                   </span>
                 </div>
@@ -650,9 +952,9 @@ export default function NidPrintReadyPage() {
                   </button>
                 </div>
               ) : (
-                <div className="flex h-52 flex-col items-center justify-center rounded-xl border-2 border-dashed border-emerald-500/30 bg-[#0b151c] p-4 text-center">
-                  <ImagePlus className="h-6 w-6 text-slate-500" />
-                  <p className="mt-2 text-xs font-medium text-slate-400">
+                <div className="flex h-52 flex-col items-center justify-center rounded-xl border-2 border-dashed border-emerald-300 bg-white p-4 text-center dark:border-emerald-500/30 dark:bg-slate-900">
+                  <ImagePlus className="h-6 w-6 text-slate-400" />
+                  <p className="mt-2 text-xs font-medium text-slate-500 dark:text-slate-400">
                     ব্যাক সাইড খালি
                   </p>
                   <div className="mt-3 flex flex-col gap-2">
@@ -665,7 +967,7 @@ export default function NidPrintReadyPage() {
                     </button>
                     <button
                       onClick={() => backInputRef.current?.click()}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-300"
                     >
                       + ব্যাক আপলোড করুন
                     </button>
@@ -691,17 +993,17 @@ export default function NidPrintReadyPage() {
           />
 
           {/* Bottom Zoom Bar */}
-          <div className="mt-5 inline-flex items-center gap-3 rounded-xl border border-slate-800 bg-[#111827] px-3 py-1.5 text-xs font-semibold text-slate-300">
+          <div className="mt-5 inline-flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300">
             <button
               onClick={() => setZoom((z) => Math.max(60, z - 10))}
-              className="rounded p-1 hover:bg-slate-800"
+              className="rounded p-1 hover:bg-slate-200 dark:hover:bg-slate-800"
             >
               <ZoomOut className="h-4 w-4" />
             </button>
             <span className="w-10 text-center">{zoom}%</span>
             <button
               onClick={() => setZoom((z) => Math.min(140, z + 10))}
-              className="rounded p-1 hover:bg-slate-800"
+              className="rounded p-1 hover:bg-slate-200 dark:hover:bg-slate-800"
             >
               <ZoomIn className="h-4 w-4" />
             </button>
@@ -709,14 +1011,14 @@ export default function NidPrintReadyPage() {
         </section>
 
         {/* Right Inspector Panel */}
-        <aside className="space-y-4 rounded-2xl border border-slate-800 bg-[#111827] p-4 lg:col-span-3">
+        <aside className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 lg:col-span-3">
           {/* Manual & Auto Crop */}
           <div>
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold text-slate-300">ক্রপ ও অটো-ডিটেক্ট</h3>
+              <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">ক্রপ ও অটো-ডিটেক্ট</h3>
               <button
                 onClick={runAutoCropSelected}
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/30"
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300"
               >
                 <Wand2 className="h-3 w-3" />
                 অটো ক্রপ
@@ -729,7 +1031,7 @@ export default function NidPrintReadyPage() {
                   activeSet?.front &&
                   setCropModal({ side: "front", url: activeSet.front.rawUrl })
                 }
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 py-2.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-40"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 py-2.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-40 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-300"
               >
                 <Crop className="h-3.5 w-3.5" />
                 ফ্রন্ট ক্রপ
@@ -740,7 +1042,7 @@ export default function NidPrintReadyPage() {
                   activeSet?.back &&
                   setCropModal({ side: "back", url: activeSet.back.rawUrl })
                 }
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/70 py-2.5 text-xs font-semibold text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300"
               >
                 <Crop className="h-3.5 w-3.5" />
                 ব্যাক ক্রপ
@@ -750,10 +1052,10 @@ export default function NidPrintReadyPage() {
 
           {/* Target Side */}
           <div>
-            <h3 className="text-xs font-bold text-slate-300">
+            <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">
               কোন পাশে বদলাবেন
             </h3>
-            <div className="mt-2 grid grid-cols-3 gap-1.5 rounded-xl border border-slate-800 bg-slate-950 p-1">
+            <div className="mt-2 grid grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-slate-950">
               {[
                 { id: "both", label: "দুই পাশ" },
                 { id: "front", label: "ফ্রন্ট" },
@@ -764,8 +1066,8 @@ export default function NidPrintReadyPage() {
                   onClick={() => setTargetSide(t.id as typeof targetSide)}
                   className={`rounded-lg py-2 text-xs font-semibold transition ${
                     targetSide === t.id
-                      ? "border border-emerald-500 bg-emerald-500/15 text-emerald-300"
-                      : "text-slate-400 hover:text-white"
+                      ? "bg-white text-emerald-700 shadow-xs ring-1 ring-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300"
+                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
                   }`}
                 >
                   {t.label}
@@ -775,12 +1077,12 @@ export default function NidPrintReadyPage() {
           </div>
 
           {/* Adjustments */}
-          <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
+          <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950/60">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-200">
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 এডজাস্টমেন্ট
               </span>
-              <span className="text-[11px] text-slate-400">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
                 {targetSide === "both"
                   ? "উভয় পাশ"
                   : targetSide === "front"
@@ -790,9 +1092,9 @@ export default function NidPrintReadyPage() {
             </div>
 
             <div>
-              <div className="flex justify-between text-xs text-slate-400">
+              <div className="flex justify-between text-xs text-slate-600 dark:text-slate-400">
                 <span>Saturation:</span>
-                <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-slate-200">
+                <span className="rounded bg-white px-2 py-0.5 font-mono text-slate-800 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-0">
                   {activeReferenceSide?.saturation ?? 0}
                 </span>
               </div>
@@ -805,14 +1107,14 @@ export default function NidPrintReadyPage() {
                   const v = Number(e.target.value);
                   updateTargetSides((s) => ({ ...s, saturation: v }));
                 }}
-                className="mt-1.5 w-full accent-emerald-500"
+                className="mt-1.5 w-full accent-emerald-600"
               />
             </div>
 
             <div>
-              <div className="flex justify-between text-xs text-slate-400">
+              <div className="flex justify-between text-xs text-slate-600 dark:text-slate-400">
                 <span>লেভেলস (সাদা/কালো):</span>
-                <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-slate-200">
+                <span className="rounded bg-white px-2 py-0.5 font-mono text-slate-800 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-0">
                   {activeReferenceSide?.levels ?? 0}
                 </span>
               </div>
@@ -825,14 +1127,14 @@ export default function NidPrintReadyPage() {
                   const v = Number(e.target.value);
                   updateTargetSides((s) => ({ ...s, levels: v }));
                 }}
-                className="mt-1.5 w-full accent-emerald-500"
+                className="mt-1.5 w-full accent-emerald-600"
               />
             </div>
 
             <div>
-              <div className="flex justify-between text-xs text-slate-400">
+              <div className="flex justify-between text-xs text-slate-600 dark:text-slate-400">
                 <span>লিখা গাঢ় করা (Text Deepen):</span>
-                <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-slate-200">
+                <span className="rounded bg-white px-2 py-0.5 font-mono text-slate-800 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-0">
                   {activeReferenceSide?.textDeepen ?? 0}
                 </span>
               </div>
@@ -845,18 +1147,18 @@ export default function NidPrintReadyPage() {
                   const v = Number(e.target.value);
                   updateTargetSides((s) => ({ ...s, textDeepen: v }));
                 }}
-                className="mt-1.5 w-full accent-emerald-500"
+                className="mt-1.5 w-full accent-emerald-600"
               />
             </div>
           </div>
 
           {/* Print & Page Settings */}
-          <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
-            <h3 className="text-xs font-bold text-slate-200">
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950/60">
+            <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">
               প্রিন্ট পেজ ও লেআউট
             </h3>
             <div>
-              <label className="block text-[11px] text-slate-400">
+              <label className="block text-[11px] text-slate-600 dark:text-slate-400">
                 পেজ সাইজ (Paper Size)
               </label>
               <select
@@ -864,7 +1166,7 @@ export default function NidPrintReadyPage() {
                 onChange={(e) =>
                   setPaperId(e.target.value as "a4" | "letter" | "4r")
                 }
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200"
+                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
               >
                 {PAPER_SIZES.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -874,7 +1176,31 @@ export default function NidPrintReadyPage() {
               </select>
             </div>
             <div>
-              <label className="block text-[11px] text-slate-400">
+              <label className="block text-[11px] text-slate-600 dark:text-slate-400">
+                এক পেজে কয় কপি প্রিন্ট করবেন?
+              </label>
+              <div className="mt-1 grid grid-cols-5 gap-1.5">
+                {[1, 2, 3, 4, 6].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setCopiesPerPage(n)}
+                    className={`rounded-lg border py-1.5 text-xs font-bold transition ${
+                      copiesPerPage === n
+                        ? "border-emerald-600 bg-emerald-600 text-white"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-emerald-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                    }`}
+                  >
+                    {n}টি
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                মোট প্রিন্ট হবে: {sets.filter((s) => s.front || s.back).length * copiesPerPage}টি NID সেট (১ পেজে)
+              </p>
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-600 dark:text-slate-400">
                 কার্ড সাজানোর ধরন
               </label>
               <div className="mt-1 grid grid-cols-2 gap-1.5">
@@ -882,8 +1208,8 @@ export default function NidPrintReadyPage() {
                   onClick={() => setPrintLayout("side-by-side")}
                   className={`rounded-lg border py-1.5 text-xs font-semibold ${
                     printLayout === "side-by-side"
-                      ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
-                      : "border-slate-700 text-slate-400"
+                      ? "border-emerald-600 bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                      : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
                   }`}
                 >
                   পাশাপাশি
@@ -892,8 +1218,8 @@ export default function NidPrintReadyPage() {
                   onClick={() => setPrintLayout("stacked")}
                   className={`rounded-lg border py-1.5 text-xs font-semibold ${
                     printLayout === "stacked"
-                      ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
-                      : "border-slate-700 text-slate-400"
+                      ? "border-emerald-600 bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                      : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
                   }`}
                 >
                   উপরে-নিচে
@@ -914,7 +1240,7 @@ export default function NidPrintReadyPage() {
               ক্লিন করুন
             </button>
 
-            <p className="text-center text-[11px] font-medium text-amber-400">
+            <p className="text-center text-[11px] font-medium text-amber-600 dark:text-amber-400">
               সব কালার কারেকশন শেষে আপস্কেল করুন
             </p>
 
@@ -930,7 +1256,7 @@ export default function NidPrintReadyPage() {
 
             <button
               onClick={resetSelectedSides}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-slate-900 py-2.5 text-xs font-semibold text-emerald-300 hover:bg-slate-800"
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-slate-800"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               নির্বাচিত পাশের সব রিসেট
@@ -948,6 +1274,257 @@ export default function NidPrintReadyPage() {
             alt="Print Sheet"
             className="h-auto w-full object-contain"
           />
+        </div>
+      )}
+
+      {/* NID Soft Copy (OCR) Modal */}
+      {ocrOpen && (
+        <div
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+          onClick={() => !ocrLoading && setOcrOpen(false)}
+        >
+          <div
+            className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                  <ScanText className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold">
+                    NID ডাটা Soft Copy (বাংলা + English OCR)
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    যেকোনো ফিল্ড এডিট, ১-ক্লিক কপি, TXT ডাউনলোড বা Job Autofill-এ পাঠাতে পারবেন
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={ocrLoading}
+                onClick={() => setOcrOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {ocrLoading ? (
+              <div className="py-12 text-center">
+                <p className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
+                  {ocrProgress.status}
+                </p>
+                <div className="mx-auto mt-4 h-2.5 w-full max-w-md overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                  <div
+                    className="h-full rounded-full bg-emerald-600 transition-all duration-300"
+                    style={{ width: `${ocrProgress.pct}%` }}
+                  />
+                </div>
+                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                  {ocrProgress.pct}% — প্রথমবার বাংলা ভাষা ডাটা লোড হতে কয়েক সেকেন্ড সময় লাগতে পারে
+                </p>
+              </div>
+            ) : ocrData ? (
+              <div className="flex-1 space-y-4 overflow-y-auto pr-1">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {(
+                    [
+                      { key: "nameBn", label: "নাম (বাংলা)" },
+                      { key: "nameEn", label: "Name (English)" },
+                      { key: "father", label: "পিতা (Father's Name)" },
+                      { key: "mother", label: "মাতা (Mother's Name)" },
+                      { key: "dob", label: "Date of Birth" },
+                      { key: "nidNo", label: "NID Number" },
+                    ] as const
+                  ).map((f) => (
+                    <div key={f.key}>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                        {f.label}
+                      </label>
+                      <div className="mt-1 flex gap-1.5">
+                        <input
+                          value={ocrData[f.key]}
+                          onChange={(e) =>
+                            setOcrData((prev) =>
+                              prev ? { ...prev, [f.key]: e.target.value } : prev
+                            )
+                          }
+                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => copyOcrField(f.key, ocrData[f.key])}
+                          className="inline-flex shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white px-2.5 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                          title="Copy"
+                        >
+                          {ocrCopiedKey === f.key ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                    ঠিকানা (Address — ব্যাক সাইড থেকে)
+                  </label>
+                  <div className="mt-1 flex gap-1.5">
+                    <textarea
+                      rows={2}
+                      value={ocrData.address}
+                      onChange={(e) =>
+                        setOcrData((prev) =>
+                          prev ? { ...prev, address: e.target.value } : prev
+                        )
+                      }
+                      placeholder="ব্যাক সাইড আপলোড করলে ঠিকানা অটো আসবে..."
+                      className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => copyOcrField("address", ocrData.address)}
+                      className="inline-flex shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white px-2.5 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                    >
+                      {ocrCopiedKey === "address" ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <details className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-950">
+                  <summary className="cursor-pointer font-bold text-slate-600 dark:text-slate-300">
+                    সম্পূর্ণ Raw OCR টেক্সট দেখুন
+                  </summary>
+                  <pre className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                    {ocrData.rawText || "কোনো টেক্সট পাওয়া যায়নি"}
+                  </pre>
+                </details>
+
+                <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => copyOcrField("ALL", formatAllOcrText(ocrData))}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                  >
+                    {ocrCopiedKey === "ALL" ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" /> সব কপি হয়েছে!
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" /> সব টেক্সট কপি
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={downloadOcrTxt}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <Download className="h-3.5 w-3.5" /> TXT ডাউনলোড
+                  </button>
+                  <button
+                    type="button"
+                    onClick={sendOcrToJobAutofill}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    {ocrSentToAutofill
+                      ? "Job Autofill-এ সেভ হয়েছে ✓"
+                      : "Job Autofill-এ পাঠান"}
+                  </button>
+                  {ocrSentToAutofill && (
+                    <Link
+                      href="/tools/job-autofill"
+                      className="text-xs font-bold text-indigo-600 underline dark:text-indigo-400"
+                    >
+                      Autofill খুলুন →
+                    </Link>
+                  )}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
+
+      {/* A4 Sheet Live Preview Modal */}
+      {sheetModalUrl && (
+        <div
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          onClick={() => setSheetModalUrl(null)}
+        >
+          <div
+            className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-2xl border border-slate-700 bg-slate-900 p-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-extrabold text-white">
+                  {paper.label} — প্রিন্ট প্রিভিউ ({sets.filter((s) => s.front || s.back).length * copiesPerPage}টি NID)
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  সবগুলো NID একটি পেজে সাজানো হয়েছে
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSheetModalUrl(null);
+                    void handleDirectPrint();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500"
+                >
+                  <Printer className="h-3.5 w-3.5" /> প্রিন্ট
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSheetModalUrl(null);
+                    void downloadCardsPng();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-600"
+                >
+                  <Download className="h-3.5 w-3.5" /> PNG
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSheetModalUrl(null);
+                    void downloadSheetPdf();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500"
+                >
+                  <FileText className="h-3.5 w-3.5" /> PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSheetModalUrl(null)}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto rounded-xl bg-slate-950 p-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={sheetModalUrl}
+                alt="A4 NID Print Sheet Preview"
+                className="mx-auto max-h-[72vh] w-auto rounded bg-white shadow-lg"
+              />
+            </div>
+          </div>
         </div>
       )}
 

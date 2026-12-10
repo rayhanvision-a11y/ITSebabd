@@ -67,18 +67,21 @@ export default function JobAutofillPage() {
   const [newProfileName, setNewProfileName] = useState("");
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_LIST_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as SavedProfile[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setProfiles(parsed);
-          setActiveId(parsed[0].id);
+    const id = setTimeout(() => {
+      try {
+        const raw = localStorage.getItem(STORAGE_LIST_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as SavedProfile[];
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setProfiles(parsed);
+            setActiveId(parsed[0].id);
+          }
         }
+      } catch {
+        // ignore invalid storage
       }
-    } catch {
-      // ignore invalid storage
-    }
+    }, 0);
+    return () => clearTimeout(id);
   }, []);
 
   const activeProfile = useMemo(

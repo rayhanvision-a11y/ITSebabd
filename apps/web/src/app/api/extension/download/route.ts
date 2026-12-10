@@ -159,7 +159,9 @@ syncBtn.addEventListener("click", async () => {
     const target = tabs.find(
       (t) =>
         t.url &&
-        (t.url.includes("localhost:3000") || t.url.includes("itsebabd.com"))
+        (t.url.includes("localhost:3000") ||
+          t.url.includes("it-sebabd.vercel.app") ||
+          t.url.includes("itsebabd.com"))
     );
     if (!target || !target.id) {
       setStatus("ITSebaBD ওয়েবসাইট ট্যাব খোলা পাওয়া যায়নি।", true);

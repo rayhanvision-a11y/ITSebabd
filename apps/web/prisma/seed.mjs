@@ -13,7 +13,7 @@ const JOBS_SEED = [
     endDate: "2026-12-31T16:00:00+06:00",
     deadline: "31 Dec 2026, 04:00 PM",
     url: "http://hed.teletalk.com.bd/",
-    noticeUrl: "https://itlancerbd.com/jobs/hed",
+    noticeUrl: "http://hed.teletalk.com.bd/",
   },
   {
     org: "স্বাস্থ্য প্রকৌশল অধিদপ্তর",
@@ -24,7 +24,7 @@ const JOBS_SEED = [
     endDate: "2027-01-12T16:00:00+06:00",
     deadline: "12 Jan 2027, 04:00 PM",
     url: "http://dphe.teletalk.com.bd/dpheV2/",
-    noticeUrl: "https://itlancerbd.com/jobs/dphe",
+    noticeUrl: "http://dphe.teletalk.com.bd/dpheV2/",
   },
   {
     org: "বাংলাদেশ পুলিশ (এসআই)",
@@ -35,7 +35,7 @@ const JOBS_SEED = [
     endDate: "2026-12-26T23:59:00+06:00",
     deadline: "26 Dec 2026, 11:59 PM",
     url: "http://police.teletalk.com.bd/",
-    noticeUrl: "https://itlancerbd.com/jobs/bangladesh-police-cadet-sub-inspector-unarmed-2026",
+    noticeUrl: "http://police.teletalk.com.bd/",
   },
   {
     org: "সমাজকল্যাণ মন্ত্রণালয়",
@@ -46,7 +46,7 @@ const JOBS_SEED = [
     endDate: "2026-12-20T17:00:00+06:00",
     deadline: "20 Dec 2026, 05:00 PM",
     url: "https://msw.teletalk.com.bd/",
-    noticeUrl: "https://itlancerbd.com/jobs/msw-job-circular-2026",
+    noticeUrl: "https://msw.teletalk.com.bd/",
   },
   {
     org: "বিয়াম ফাউন্ডেশন",
@@ -57,7 +57,7 @@ const JOBS_SEED = [
     endDate: "2026-12-24T17:00:00+06:00",
     deadline: "24 Dec 2026, 05:00 PM",
     url: "http://biam.teletalk.com.bd/",
-    noticeUrl: "https://itlancerbd.com/jobs/biam-job-circular-2026",
+    noticeUrl: "http://biam.teletalk.com.bd/",
   },
   {
     org: "পল্লী উন্নয়ন ও সমবায় বিভাগ",
@@ -68,7 +68,7 @@ const JOBS_SEED = [
     endDate: "2026-12-20T17:00:00+06:00",
     deadline: "20 Dec 2026, 05:00 PM",
     url: "https://rda.teletalk.com.bd/",
-    noticeUrl: "https://itlancerbd.com/jobs/rda-development-govt",
+    noticeUrl: "https://rda.teletalk.com.bd/",
   },
   {
     org: "পোস্টমাস্টার জেনারেল-এর কার্যালয় 1",
@@ -79,7 +79,7 @@ const JOBS_SEED = [
     endDate: "2026-12-30T17:00:00+06:00",
     deadline: "30 Dec 2026, 05:00 PM",
     url: "https://pmgcc.teletalk.com.bd/",
-    noticeUrl: "https://itlancerbd.com/jobs/post-master2",
+    noticeUrl: "https://pmgcc.teletalk.com.bd/",
   },
   {
     org: "পোস্টমাস্টার জেনারেল-এর কার্যালয় 2",
@@ -90,7 +90,7 @@ const JOBS_SEED = [
     endDate: "2026-12-30T17:00:00+06:00",
     deadline: "30 Dec 2026, 05:00 PM",
     url: "https://pmgcc.teletalk.com.bd/",
-    noticeUrl: "https://itlancerbd.com/jobs/post-master1",
+    noticeUrl: "https://pmgcc.teletalk.com.bd/",
   },
   {
     org: "রুরাল পাওয়ার কোম্পানি লিমিটেড",
@@ -101,7 +101,7 @@ const JOBS_SEED = [
     endDate: "2026-12-27T17:00:00+06:00",
     deadline: "27 Dec 2026, 05:00 PM",
     url: "https://rpcl.teletalk.com.bd/",
-    noticeUrl: "https://itlancerbd.com/jobs/rpcl-job-circular-2026",
+    noticeUrl: "https://rpcl.teletalk.com.bd/",
   },
   {
     org: "জাতীয় নিরাপত্তা গোয়েন্দা অধিদপ্তর (NSI)",
@@ -112,7 +112,7 @@ const JOBS_SEED = [
     endDate: "2026-12-23T20:00:00+06:00",
     deadline: "23 Dec 2026, 08:00 PM",
     url: "http://ndr.teletalk.com.bd/",
-    noticeUrl: "https://itlancerbd.com/jobs/ndr-job-circular-2026",
+    noticeUrl: "http://ndr.teletalk.com.bd/",
   },
   {
     org: "বাংলাদেশ পানি উন্নয়ন বোর্ড",
@@ -123,7 +123,7 @@ const JOBS_SEED = [
     endDate: "2027-01-04T16:00:00+06:00",
     deadline: "04 Jan 2027, 04:00 PM",
     url: "https://jobs.bwdb.gov.bd/",
-    noticeUrl: "https://itlancerbd.com/jobs/bwdb-job-circular-2026",
+    noticeUrl: "https://jobs.bwdb.gov.bd/",
   },
   {
     org: "বাংলাদেশ সেনাবাহিনী",
@@ -134,7 +134,7 @@ const JOBS_SEED = [
     endDate: "2027-01-31T23:59:00+06:00",
     deadline: "31 Jan 2027, 11:59 PM",
     url: "http://sainik.teletalk.com.bd/",
-    noticeUrl: "https://itlancerbd.com/jobs/bangladesh-army-sainik-circular-2026",
+    noticeUrl: "http://sainik.teletalk.com.bd/",
   },
   {
     org: "বাংলাদেশ রপ্তানী প্রক্রিয়াকরণ এলাকা কর্তৃপক্ষ",
@@ -145,7 +145,7 @@ const JOBS_SEED = [
     endDate: "2026-12-24T17:00:00+06:00",
     deadline: "24 Dec 2026, 05:00 PM",
     url: "https://bepza.teletalk.com.bd/",
-    noticeUrl: "https://itlancerbd.com/jobs/bepza-epz",
+    noticeUrl: "https://bepza.teletalk.com.bd/",
   },
   {
     org: "কৃষি বিপনন অধিদপ্তর",
@@ -156,7 +156,7 @@ const JOBS_SEED = [
     endDate: "2026-12-10T17:00:00+06:00",
     deadline: "10 Dec 2026, 05:00 PM",
     url: "https://dam.teletalk.com.bd/circulars.php",
-    noticeUrl: "https://itlancerbd.com/jobs/dam-job-circular-2026",
+    noticeUrl: "https://dam.teletalk.com.bd/circulars.php",
   },
   {
     org: "বাংলাদেশ ডাক বিভাগ",
@@ -167,7 +167,7 @@ const JOBS_SEED = [
     endDate: "2026-12-10T17:00:00+06:00",
     deadline: "10 Dec 2026, 05:00 PM",
     url: "http://dgbpo.teletalk.com.bd/",
-    noticeUrl: "https://itlancerbd.com/jobs/dgbpo-teletalk-com-bd-dgbpo2026-docs-20261108-pdf",
+    noticeUrl: "http://dgbpo.teletalk.com.bd/",
   },
   {
     org: "বাংলাদেশ ব্যাংক (ব্যাংকার্স সিলেকশন)",
