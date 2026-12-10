@@ -79,7 +79,7 @@ function sliceRegionWithTightBounds(
     for (let x = 0; x < rw; x++) {
       const idx = (y * rw + x) * 4;
       const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
-      if (lum < 235) {
+      if (lum < 205) {
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
@@ -127,14 +127,15 @@ function splitCardsFromPageCanvas(pageCanvas: HTMLCanvasElement): string[] {
 
   const { data } = ctx.getImageData(0, 0, w, h);
 
-  // Row ink density projection
+  // Use strong ink threshold (lum < 195) so light scanner paper tint/noise in white gaps
+  // does NOT merge the Front and Back NID cards into a single band.
   const rowCounts = new Int32Array(h);
   const colCounts = new Int32Array(w);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const idx = (y * w + x) * 4;
       const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
-      if (lum < 232) {
+      if (lum < 195) {
         rowCounts[y]++;
         colCounts[x]++;
       }
@@ -144,9 +145,9 @@ function splitCardsFromPageCanvas(pageCanvas: HTMLCanvasElement): string[] {
   // 1. Check vertically stacked cards (e.g. Front on top, Back on bottom of A4 page)
   const vBands = findInkBands(
     rowCounts,
-    Math.max(10, Math.round(w * 0.04)),
+    Math.max(12, Math.round(w * 0.08)),
     Math.round(h * 0.1),
-    Math.round(h * 0.03)
+    Math.round(h * 0.025)
   );
 
   if (vBands.length >= 2) {
@@ -161,9 +162,9 @@ function splitCardsFromPageCanvas(pageCanvas: HTMLCanvasElement): string[] {
   // 2. Check horizontally side-by-side cards (e.g. Front left, Back right)
   const hBands = findInkBands(
     colCounts,
-    Math.max(10, Math.round(h * 0.04)),
+    Math.max(12, Math.round(h * 0.08)),
     Math.round(w * 0.18),
-    Math.round(w * 0.025)
+    Math.round(w * 0.02)
   );
 
   if (hBands.length >= 2) {
@@ -175,7 +176,31 @@ function splitCardsFromPageCanvas(pageCanvas: HTMLCanvasElement): string[] {
     if (urls.length >= 2) return urls;
   }
 
-  // 3. Single card on this page
+  // 3. Fallback valley split: if a single detected vertical region is tall (looks like 2 stacked cards
+  // bridged by scanner shadow), find the cleanest horizontal valley in its middle 30%..70% and split!
+  if (vBands.length === 1 && hBands.length >= 1) {
+    const vb = vBands[0];
+    const hb = hBands[0];
+    const bandH = vb.end - vb.start + 1;
+    const bandW = hb.end - hb.start + 1;
+    if (bandH > bandW * 0.95) {
+      const midStart = vb.start + Math.round(bandH * 0.3);
+      const midEnd = vb.start + Math.round(bandH * 0.7);
+      let bestY = Math.round((vb.start + vb.end) / 2);
+      let minInk = Number.MAX_SAFE_INTEGER;
+      for (let y = midStart; y <= midEnd; y++) {
+        if (rowCounts[y] < minInk) {
+          minInk = rowCounts[y];
+          bestY = y;
+        }
+      }
+      const topUrl = sliceRegionWithTightBounds(pageCanvas, 0, vb.start, w - 1, bestY);
+      const botUrl = sliceRegionWithTightBounds(pageCanvas, 0, bestY + 1, w - 1, vb.end);
+      if (topUrl && botUrl) return [topUrl, botUrl];
+    }
+  }
+
+  // 4. Single card on this page
   const single = sliceRegionWithTightBounds(pageCanvas, 0, 0, w - 1, h - 1);
   return single ? [single] : [pageCanvas.toDataURL("image/png")];
 }
