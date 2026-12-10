@@ -4,11 +4,9 @@
  *  - 2 vertically stacked NID sides (Front on top, Back on bottom — e.g. scanned A4 PDF)
  *  - 2 side-by-side NID sides (Front left, Back right — e.g. EC online NID PDF)
  *  - 1 card per page (e.g. 2-page PDF with Page 1 = Front, Page 2 = Back)
- * Slices each card cleanly and runs `autoCropNidImage` so both Front & Back
- * are immediately sized to standard 85.6 × 54 mm print-ready format.
+ * Slices each card cleanly to its exact outer ink border so both Front & Back
+ * are immediately sized to standard 85.6 × 54 mm without clipping any text or border.
  */
-
-import { autoCropNidImage } from "./nidAutoCrop";
 
 export interface ExtractedPdfNidSet {
   frontRawUrl: string;
@@ -90,31 +88,31 @@ function sliceRegionWithTightBounds(
 
   if (maxX <= minX || maxY <= minY) return null;
 
-  // Add small 2% white margin around detected ink box so nidAutoCrop's white-border detector works cleanly
+  // Crop tightly to the exact outer ink border of the card (2px safety margin so no border is clipped)
   const boxW = maxX - minX + 1;
   const boxH = maxY - minY + 1;
-  const padX = Math.max(8, Math.round(boxW * 0.03));
-  const padY = Math.max(8, Math.round(boxH * 0.03));
+  const pad = 2;
+  const sx = Math.max(0, rx0 + minX - pad);
+  const sy = Math.max(0, ry0 + minY - pad);
+  const sw = Math.min(srcCanvas.width - sx, boxW + pad * 2);
+  const sh = Math.min(srcCanvas.height - sy, boxH + pad * 2);
 
+  const needsRotate = sh > sw * 1.1;
   const out = document.createElement("canvas");
-  out.width = boxW + padX * 2;
-  out.height = boxH + padY * 2;
+  out.width = needsRotate ? sh : sw;
+  out.height = needsRotate ? sw : sh;
   const oCtx = out.getContext("2d");
   if (!oCtx) return null;
 
   oCtx.fillStyle = "#ffffff";
   oCtx.fillRect(0, 0, out.width, out.height);
-  oCtx.drawImage(
-    srcCanvas,
-    rx0 + minX,
-    ry0 + minY,
-    boxW,
-    boxH,
-    padX,
-    padY,
-    boxW,
-    boxH
-  );
+  if (needsRotate) {
+    oCtx.translate(out.width / 2, out.height / 2);
+    oCtx.rotate((-90 * Math.PI) / 180);
+    oCtx.drawImage(srcCanvas, sx, sy, sw, sh, -sw / 2, -sh / 2, sw, sh);
+  } else {
+    oCtx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+  }
 
   return out.toDataURL("image/png");
 }
@@ -241,22 +239,17 @@ export async function extractNidSetsFromPdf(
     allCardRawUrls.push(...extractedFromPage);
   }
 
-  // Pair extracted cards into Front/Back sets and auto-crop each card
+  // Pair extracted cards into Front/Back sets (already tightly cropped to exact card borders)
   const sets: ExtractedPdfNidSet[] = [];
   for (let i = 0; i < allCardRawUrls.length; i += 2) {
-    const frontRaw = allCardRawUrls[i];
-    const backRaw = allCardRawUrls[i + 1] ?? null;
-
-    const frontCropped = (await autoCropNidImage(frontRaw)).croppedUrl;
-    const backCropped = backRaw
-      ? (await autoCropNidImage(backRaw)).croppedUrl
-      : null;
+    const frontUrl = allCardRawUrls[i];
+    const backUrl = allCardRawUrls[i + 1] ?? null;
 
     sets.push({
-      frontRawUrl: frontRaw,
-      frontCroppedUrl: frontCropped,
-      backRawUrl: backRaw,
-      backCroppedUrl: backCropped,
+      frontRawUrl: frontUrl,
+      frontCroppedUrl: frontUrl,
+      backRawUrl: backUrl,
+      backCroppedUrl: backUrl,
     });
   }
 
