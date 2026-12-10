@@ -30,10 +30,12 @@ import {
   ScanText,
   Check,
   Send,
+  FileUp,
 } from "lucide-react";
 import { NidCropModal } from "@/components/NidCropModal";
 import { autoCropNidImage } from "@/lib/nidAutoCrop";
 import { extractNidSoftCopy, type NidExtractedData } from "@/lib/nidOcr";
+import { extractNidSetsFromPdf } from "@/lib/nidPdfExtract";
 
 interface SideConfig {
   rawUrl: string;
@@ -182,6 +184,7 @@ export default function NidPrintReadyPage() {
   const [ocrCopiedKey, setOcrCopiedKey] = useState<string | null>(null);
   const [ocrSentToAutofill, setOcrSentToAutofill] = useState(false);
   const [zoom, setZoom] = useState(100);
+  const [pdfLoading, setPdfLoading] = useState(false);
   const [printPreviewUrls, setPrintPreviewUrls] = useState<string[]>([]);
   const [cropModal, setCropModal] = useState<{
     side: "front" | "back";
@@ -191,9 +194,58 @@ export default function NidPrintReadyPage() {
   const frontInputRef = useRef<HTMLInputElement | null>(null);
   const backInputRef = useRef<HTMLInputElement | null>(null);
   const addSetInputRef = useRef<HTMLInputElement | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const nextSetIdRef = useRef(2);
 
   const activeSet = sets[activeSetIdx] ?? sets[0];
+
+  const isPdfFile = (file: File) =>
+    file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+
+  const importPdfFile = async (file: File) => {
+    setPdfLoading(true);
+    try {
+      const extracted = await extractNidSetsFromPdf(file);
+      if (extracted.length === 0) {
+        alert("PDF থেকে কোনো NID কার্ড পাওয়া যায়নি।");
+        return;
+      }
+      const created: NidSet[] = extracted.map((item) => ({
+        id: `set-${nextSetIdRef.current++}`,
+        front: {
+          ...DEFAULT_SIDE(item.frontRawUrl),
+          croppedUrl: item.frontCroppedUrl,
+        },
+        back:
+          item.backRawUrl && item.backCroppedUrl
+            ? {
+                ...DEFAULT_SIDE(item.backRawUrl),
+                croppedUrl: item.backCroppedUrl,
+              }
+            : null,
+      }));
+      setSets((prev) => {
+        const hasOnlyEmpty =
+          prev.length === 1 && !prev[0].front && !prev[0].back;
+        const base = hasOnlyEmpty ? [] : prev;
+        const merged = [...base, ...created];
+        setActiveSetIdx(merged.length - 1);
+        return merged;
+      });
+    } catch {
+      alert("PDF ফাইলটি পড়তে সমস্যা হয়েছে। অনুগ্রহ করে অন্য PDF চেষ্টা করুন।");
+    } finally {
+      setPdfLoading(false);
+    }
+  };
+
+  const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    for (const file of files) {
+      await importPdfFile(file);
+    }
+  };
 
   const handleUploadSide = async (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -201,8 +253,12 @@ export default function NidPrintReadyPage() {
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const rawUrl = URL.createObjectURL(file);
     e.target.value = "";
+    if (isPdfFile(file)) {
+      await importPdfFile(file);
+      return;
+    }
+    const rawUrl = URL.createObjectURL(file);
     const { croppedUrl } = await autoCropNidImage(rawUrl);
     setSets((prev) =>
       prev.map((s, idx) =>
@@ -219,6 +275,10 @@ export default function NidPrintReadyPage() {
     e.target.value = "";
     const created: NidSet[] = [];
     for (const file of files) {
+      if (isPdfFile(file)) {
+        await importPdfFile(file);
+        continue;
+      }
       const rawUrl = URL.createObjectURL(file);
       const { croppedUrl } = await autoCropNidImage(rawUrl);
       const nextId = nextSetIdRef.current++;
@@ -228,14 +288,16 @@ export default function NidPrintReadyPage() {
         back: null,
       });
     }
-    setSets((prev) => {
-      const hasOnlyEmpty =
-        prev.length === 1 && !prev[0].front && !prev[0].back;
-      const base = hasOnlyEmpty ? [] : prev;
-      const merged = [...base, ...created];
-      setActiveSetIdx(merged.length - 1);
-      return merged;
-    });
+    if (created.length > 0) {
+      setSets((prev) => {
+        const hasOnlyEmpty =
+          prev.length === 1 && !prev[0].front && !prev[0].back;
+        const base = hasOnlyEmpty ? [] : prev;
+        const merged = [...base, ...created];
+        setActiveSetIdx(merged.length - 1);
+        return merged;
+      });
+    }
   };
 
   const runAutoCropSelected = async () => {
@@ -867,17 +929,38 @@ export default function NidPrintReadyPage() {
             </div>
           </div>
 
-          <button
-            onClick={() => addSetInputRef.current?.click()}
-            className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 py-3 text-sm font-bold text-white shadow-md transition hover:from-emerald-500 hover:to-emerald-400"
-          >
-            <Plus className="h-4 w-4" />
-            একাধিক NID যোগ করুন
-          </button>
+          <div className="mt-6 space-y-2">
+            <button
+              type="button"
+              disabled={pdfLoading}
+              onClick={() => pdfInputRef.current?.click()}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 py-2.5 text-xs font-extrabold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-60 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
+            >
+              <FileUp className="h-4 w-4" />
+              {pdfLoading
+                ? "PDF থেকে NID সাইজ হচ্ছে..."
+                : "NID PDF আপলোড (অটো ফ্রন্ট+ব্যাক)"}
+            </button>
+            <button
+              onClick={() => addSetInputRef.current?.click()}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 py-3 text-sm font-bold text-white shadow-md transition hover:from-emerald-500 hover:to-emerald-400"
+            >
+              <Plus className="h-4 w-4" />
+              একাধিক NID যোগ করুন (ছবি/PDF)
+            </button>
+          </div>
+          <input
+            ref={pdfInputRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            multiple
+            onChange={handlePdfUpload}
+            className="hidden"
+          />
           <input
             ref={addSetInputRef}
             type="file"
-            accept="image/*"
+            accept="image/*,application/pdf,.pdf"
             multiple
             onChange={handleAddNewSet}
             className="hidden"
@@ -1031,14 +1114,14 @@ export default function NidPrintReadyPage() {
           <input
             ref={frontInputRef}
             type="file"
-            accept="image/*"
+            accept="image/*,application/pdf,.pdf"
             onChange={(e) => handleUploadSide(e, "front")}
             className="hidden"
           />
           <input
             ref={backInputRef}
             type="file"
-            accept="image/*"
+            accept="image/*,application/pdf,.pdf"
             onChange={(e) => handleUploadSide(e, "back")}
             className="hidden"
           />
