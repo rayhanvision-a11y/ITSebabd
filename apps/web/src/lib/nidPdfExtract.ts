@@ -142,12 +142,14 @@ function splitCardsFromPageCanvas(pageCanvas: HTMLCanvasElement): string[] {
     }
   }
 
-  // 1. Check vertically stacked cards (e.g. Front on top, Back on bottom of A4 page)
+  // 1. Check vertically stacked cards (e.g. Front on top, Back on bottom of A4 page).
+  // Even blank interior rows of an NID card still have the left & right border lines (>= 3 dark px),
+  // whereas the white gap between Front and Back has 0 dark px across >= 4% of page height.
   const vBands = findInkBands(
     rowCounts,
-    Math.max(12, Math.round(w * 0.08)),
-    Math.round(h * 0.1),
-    Math.round(h * 0.025)
+    3,
+    Math.round(h * 0.12),
+    Math.round(h * 0.04)
   );
 
   if (vBands.length >= 2) {
@@ -162,9 +164,9 @@ function splitCardsFromPageCanvas(pageCanvas: HTMLCanvasElement): string[] {
   // 2. Check horizontally side-by-side cards (e.g. Front left, Back right)
   const hBands = findInkBands(
     colCounts,
-    Math.max(12, Math.round(h * 0.08)),
-    Math.round(w * 0.18),
-    Math.round(w * 0.02)
+    3,
+    Math.round(w * 0.22),
+    Math.round(w * 0.03)
   );
 
   if (hBands.length >= 2) {
