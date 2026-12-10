@@ -174,7 +174,7 @@ export default function NidPrintReadyPage() {
     "side-by-side"
   );
   const [copiesPerPage, setCopiesPerPage] = useState<number>(1);
-  const [sheetModalUrl, setSheetModalUrl] = useState<string | null>(null);
+  const [sheetModalUrls, setSheetModalUrls] = useState<string[]>([]);
   const [ocrOpen, setOcrOpen] = useState(false);
   const [ocrLoading, setOcrLoading] = useState(false);
   const [ocrProgress, setOcrProgress] = useState({ status: "", pct: 0 });
@@ -182,7 +182,7 @@ export default function NidPrintReadyPage() {
   const [ocrCopiedKey, setOcrCopiedKey] = useState<string | null>(null);
   const [ocrSentToAutofill, setOcrSentToAutofill] = useState(false);
   const [zoom, setZoom] = useState(100);
-  const [printPreviewUrl, setPrintPreviewUrl] = useState<string | null>(null);
+  const [printPreviewUrls, setPrintPreviewUrls] = useState<string[]>([]);
   const [cropModal, setCropModal] = useState<{
     side: "front" | "back";
     url: string;
@@ -331,8 +331,8 @@ export default function NidPrintReadyPage() {
   };
 
   const openA4SheetPreview = async () => {
-    const sheet = await buildPrintSheetCanvas();
-    setSheetModalUrl(sheet.toDataURL("image/png"));
+    const sheets = await buildPrintSheetPages();
+    setSheetModalUrls(sheets.map((s) => s.toDataURL("image/png")));
   };
 
   const runNidOcrExtract = async () => {
@@ -430,7 +430,17 @@ export default function NidPrintReadyPage() {
 
   const paper = PAPER_SIZES.find((p) => p.id === paperId) ?? PAPER_SIZES[0];
 
-  const buildPrintSheetCanvas = async (): Promise<HTMLCanvasElement> => {
+  const MAX_NIDS_PER_PAGE = 6;
+  const totalNidsToPrint =
+    sets.filter((s) => s.front || s.back).length * Math.max(1, copiesPerPage);
+  const totalPagesToPrint = Math.max(
+    1,
+    Math.ceil(totalNidsToPrint / MAX_NIDS_PER_PAGE)
+  );
+
+  const renderSingleSheetCanvas = async (
+    pageSets: NidSet[]
+  ): Promise<HTMLCanvasElement> => {
     const sheet = document.createElement("canvas");
     const sw = Math.round(paper.wMm * MM_TO_PX);
     const sh = Math.round(paper.hMm * MM_TO_PX);
@@ -442,24 +452,19 @@ export default function NidPrintReadyPage() {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, sw, sh);
 
-    const nonEmptySets = sets.filter((s) => s.front || s.back);
-    if (nonEmptySets.length === 0) return sheet;
-
-    // Build expanded list: if copiesPerPage > 1, repeat each non-empty set
-    const expandedSets: NidSet[] = [];
-    for (const s of nonEmptySets) {
-      for (let c = 0; c < copiesPerPage; c++) {
-        expandedSets.push(s);
-      }
-    }
+    if (pageSets.length === 0) return sheet;
 
     const tempCanvas = document.createElement("canvas");
-    const allSingleSided = expandedSets.every((s) => !(s.front && s.back));
+    const allSingleSided = pageSets.every((s) => !(s.front && s.back));
 
-    // Case 1: All cards are single-sided (e.g. front-only) -> 2-column grid (fits 2, 4, 6, 8 cards at full size!)
-    if (allSingleSided && printLayout === "side-by-side" && sw >= Math.round(CARD_W_MM * MM_TO_PX) * 2 + 60) {
+    // Case 1: All cards on this page are single-sided -> 2-column grid (fits up to 6 cards at full size!)
+    if (
+      allSingleSided &&
+      printLayout === "side-by-side" &&
+      sw >= Math.round(CARD_W_MM * MM_TO_PX) * 2 + 60
+    ) {
       const cols = 2;
-      const rows = Math.ceil(expandedSets.length / cols);
+      const rows = Math.ceil(pageSets.length / cols);
       const marginMm = 10;
       const gapMm = 6;
       const availHMm = paper.hMm - marginMm * 2 - gapMm * Math.max(0, rows - 1);
@@ -471,8 +476,8 @@ export default function NidPrintReadyPage() {
       const topMargin = Math.round(marginMm * MM_TO_PX);
       const startX = Math.round((sw - (cw * cols + gapX * (cols - 1))) / 2);
 
-      for (let i = 0; i < expandedSets.length; i++) {
-        const side = expandedSets[i].front ?? expandedSets[i].back;
+      for (let i = 0; i < pageSets.length; i++) {
+        const side = pageSets[i].front ?? pageSets[i].back;
         if (!side) continue;
         const r = Math.floor(i / cols);
         const col = i % cols;
@@ -485,13 +490,17 @@ export default function NidPrintReadyPage() {
       return sheet;
     }
 
-    // Case 2: Front + Back side-by-side rows (auto-scales neatly when 5-6 NID sets are on 1 A4 page)
-    if (printLayout === "side-by-side" && sw >= Math.round(CARD_W_MM * MM_TO_PX) * 2 + 40) {
-      const totalRows = expandedSets.length;
+    // Case 2: Front + Back side-by-side rows (max 6 sets per page, auto-scales neatly when 5-6 sets)
+    if (
+      printLayout === "side-by-side" &&
+      sw >= Math.round(CARD_W_MM * MM_TO_PX) * 2 + 40
+    ) {
+      const totalRows = pageSets.length;
       const marginMm = totalRows >= 5 ? 8 : 12;
       const gapYMm = totalRows >= 5 ? 4.5 : 7;
       const gapXMm = 7;
-      const availHMm = paper.hMm - marginMm * 2 - gapYMm * Math.max(0, totalRows - 1);
+      const availHMm =
+        paper.hMm - marginMm * 2 - gapYMm * Math.max(0, totalRows - 1);
       const scale = Math.min(1, availHMm / (totalRows * CARD_H_MM));
 
       const cw = Math.round(CARD_W_MM * scale * MM_TO_PX);
@@ -502,8 +511,8 @@ export default function NidPrintReadyPage() {
       const startX = Math.round((sw - (cw * 2 + gapX)) / 2);
 
       let cursorY = topMargin;
-      for (let i = 0; i < expandedSets.length; i++) {
-        const s = expandedSets[i];
+      for (let i = 0; i < pageSets.length; i++) {
+        const s = pageSets[i];
         if (cursorY + ch > sh - 10) break;
         if (s.front) {
           await renderProcessedSideToCanvas(s.front, tempCanvas);
@@ -518,15 +527,16 @@ export default function NidPrintReadyPage() {
       return sheet;
     }
 
-    // Case 3: Stacked single-column layout (auto-scales to fit all cards on 1 page)
+    // Case 3: Stacked single-column layout (auto-scales to fit all cards on this page)
     const allSides: SideConfig[] = [];
-    for (const s of expandedSets) {
+    for (const s of pageSets) {
       if (s.front) allSides.push(s.front);
       if (s.back) allSides.push(s.back);
     }
     const marginMm = 10;
     const gapYMm = 5;
-    const availHMm = paper.hMm - marginMm * 2 - gapYMm * Math.max(0, allSides.length - 1);
+    const availHMm =
+      paper.hMm - marginMm * 2 - gapYMm * Math.max(0, allSides.length - 1);
     const scale = Math.min(1, availHMm / (allSides.length * CARD_H_MM));
     const cw = Math.round(CARD_W_MM * scale * MM_TO_PX);
     const ch = Math.round(CARD_H_MM * scale * MM_TO_PX);
@@ -544,17 +554,44 @@ export default function NidPrintReadyPage() {
     return sheet;
   };
 
+  const buildPrintSheetPages = async (): Promise<HTMLCanvasElement[]> => {
+    const nonEmptySets = sets.filter((s) => s.front || s.back);
+    if (nonEmptySets.length === 0) {
+      return [await renderSingleSheetCanvas([])];
+    }
+
+    const safeCopies = Math.max(1, copiesPerPage);
+    const expandedSets: NidSet[] = [];
+    for (const s of nonEmptySets) {
+      for (let c = 0; c < safeCopies; c++) {
+        expandedSets.push(s);
+      }
+    }
+
+    const pages: HTMLCanvasElement[] = [];
+    for (let i = 0; i < expandedSets.length; i += MAX_NIDS_PER_PAGE) {
+      const chunk = expandedSets.slice(i, i + MAX_NIDS_PER_PAGE);
+      pages.push(await renderSingleSheetCanvas(chunk));
+    }
+    return pages;
+  };
+
   const downloadCardsPng = async () => {
     const nonEmptyCount = sets.filter((s) => s.front || s.back).length;
     if (nonEmptyCount === 0) return;
 
-    // When multiple copies or multiple NID sets exist, export the full A4 print sheet PNG
+    // When multiple copies or multiple NID sets exist, export each A4 sheet PNG (max 6 per page)
     if (copiesPerPage > 1 || nonEmptyCount > 1) {
-      const sheet = await buildPrintSheetCanvas();
-      const link = document.createElement("a");
-      link.download = `nid-sheet-${paper.id}-${nonEmptyCount * copiesPerPage}-cards.png`;
-      link.href = sheet.toDataURL("image/png");
-      link.click();
+      const sheets = await buildPrintSheetPages();
+      sheets.forEach((sheet, idx) => {
+        const link = document.createElement("a");
+        link.download =
+          sheets.length > 1
+            ? `nid-sheet-${paper.id}-page-${idx + 1}-of-${sheets.length}.png`
+            : `nid-sheet-${paper.id}-${totalNidsToPrint}-cards.png`;
+        link.href = sheet.toDataURL("image/png");
+        link.click();
+      });
       return;
     }
 
@@ -604,34 +641,35 @@ export default function NidPrintReadyPage() {
   };
 
   const downloadSheetPdf = async () => {
-    const sheet = await buildPrintSheetCanvas();
-    const jpgUrl = sheet.toDataURL("image/jpeg", 0.95);
-    const jpgBytes = await fetch(jpgUrl).then((r) => r.arrayBuffer());
-
+    const sheets = await buildPrintSheetPages();
     const pdfDoc = await PDFDocument.create();
     const ptW = paper.wMm * 2.83465;
     const ptH = paper.hMm * 2.83465;
-    const page = pdfDoc.addPage([ptW, ptH]);
-    const embedded = await pdfDoc.embedJpg(jpgBytes);
-    page.drawImage(embedded, { x: 0, y: 0, width: ptW, height: ptH });
+
+    for (const sheet of sheets) {
+      const jpgUrl = sheet.toDataURL("image/jpeg", 0.95);
+      const jpgBytes = await fetch(jpgUrl).then((r) => r.arrayBuffer());
+      const page = pdfDoc.addPage([ptW, ptH]);
+      const embedded = await pdfDoc.embedJpg(jpgBytes);
+      page.drawImage(embedded, { x: 0, y: 0, width: ptW, height: ptH });
+    }
 
     const bytes = await pdfDoc.save();
     const blob = new Blob([new Uint8Array(bytes)], { type: "application/pdf" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `nid-print-${paper.id}-${printLayout}.pdf`;
+    link.download = `nid-print-${paper.id}-${totalNidsToPrint}cards-${sheets.length}pages.pdf`;
     link.click();
     URL.revokeObjectURL(url);
   };
 
   const handleDirectPrint = async () => {
-    const sheet = await buildPrintSheetCanvas();
-    const url = sheet.toDataURL("image/png");
-    setPrintPreviewUrl(url);
+    const sheets = await buildPrintSheetPages();
+    setPrintPreviewUrls(sheets.map((s) => s.toDataURL("image/png")));
     setTimeout(() => {
       window.print();
-    }, 150);
+    }, 180);
   };
 
   return (
@@ -848,32 +886,45 @@ export default function NidPrintReadyPage() {
 
         {/* Center Canvas Workspace */}
         <section className="flex flex-col items-center justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 lg:col-span-6">
-          {/* Prominent Multiple NID Single-Page Print Bar */}
+          {/* Prominent Multiple NID Auto-Paginated Print Bar */}
           <div className="mb-4 w-full rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-900/60 dark:bg-emerald-950/30">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-extrabold text-emerald-900 dark:text-emerald-200">
-                এক A4 পেজে মাল্টিপল NID প্রিন্ট (কপি সংখ্যা):
+                মাল্টিপল NID প্রিন্ট (প্রতি পেজে সর্বোচ্চ ৬টি):
               </span>
               <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
-                মোট {sets.filter((s) => s.front || s.back).length * copiesPerPage}টি NID → ১ পেজে
+                মোট {totalNidsToPrint}টি NID → {totalPagesToPrint} পেজ
               </span>
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-1.5">
-                {[1, 2, 3, 4, 6].map((n) => (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[1, 2, 3, 4, 6, 12, 20].map((n) => (
                   <button
                     key={n}
                     type="button"
                     onClick={() => setCopiesPerPage(n)}
-                    className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
                       copiesPerPage === n
                         ? "border-emerald-600 bg-emerald-600 text-white shadow-xs"
                         : "border-emerald-200 bg-white text-slate-700 hover:bg-emerald-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                     }`}
                   >
-                    {n} কপি
+                    {n}
                   </button>
                 ))}
+                <input
+                  type="number"
+                  min={1}
+                  max={60}
+                  value={copiesPerPage}
+                  onChange={(e) =>
+                    setCopiesPerPage(
+                      Math.max(1, Math.min(60, Number(e.target.value) || 1))
+                    )
+                  }
+                  title="কাস্টম কপি সংখ্যা (যেমন ২০)"
+                  className="w-14 rounded-lg border border-emerald-300 bg-white px-2 py-1.5 text-center text-xs font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
               </div>
               <div className="flex flex-wrap gap-1.5">
                 <button
@@ -1196,7 +1247,7 @@ export default function NidPrintReadyPage() {
                 ))}
               </div>
               <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
-                মোট প্রিন্ট হবে: {sets.filter((s) => s.front || s.back).length * copiesPerPage}টি NID সেট (১ পেজে)
+                মোট প্রিন্ট হবে: {totalNidsToPrint}টি NID ({totalPagesToPrint} পেজ, প্রতি পেজে সর্বোচ্চ ৬টি)
               </p>
             </div>
             <div>
@@ -1265,15 +1316,25 @@ export default function NidPrintReadyPage() {
         </aside>
       </div>
 
-      {/* Printable Sheet (only visible during window.print()) */}
-      {printPreviewUrl && (
+      {/* Printable Sheets (only visible during window.print()) */}
+      {printPreviewUrls.length > 0 && (
         <div className="hidden print:block">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={printPreviewUrl}
-            alt="Print Sheet"
-            className="h-auto w-full object-contain"
-          />
+          {printPreviewUrls.map((url, idx) => (
+            <div
+              key={idx}
+              style={{
+                pageBreakAfter:
+                  idx < printPreviewUrls.length - 1 ? "always" : "auto",
+              }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={url}
+                alt={`Print Sheet Page ${idx + 1}`}
+                className="h-auto w-full object-contain"
+              />
+            </div>
+          ))}
         </div>
       )}
 
@@ -1457,72 +1518,96 @@ export default function NidPrintReadyPage() {
         </div>
       )}
 
-      {/* A4 Sheet Live Preview Modal */}
-      {sheetModalUrl && (
+      {/* A4 Multi-Page Sheet Live Preview Modal */}
+      {sheetModalUrls.length > 0 && (
         <div
           className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
-          onClick={() => setSheetModalUrl(null)}
+          onClick={() => setSheetModalUrls([])}
         >
           <div
-            className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-2xl border border-slate-700 bg-slate-900 p-4 shadow-2xl"
+            className="flex max-h-[92vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900 p-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-extrabold text-white">
-                  {paper.label} — প্রিন্ট প্রিভিউ ({sets.filter((s) => s.front || s.back).length * copiesPerPage}টি NID)
+                  {paper.label} — প্রিন্ট প্রিভিউ ({totalNidsToPrint}টি NID • মোট {sheetModalUrls.length} পেজ)
                 </h3>
                 <p className="text-[11px] text-slate-400">
-                  সবগুলো NID একটি পেজে সাজানো হয়েছে
+                  প্রতি পেজে সর্বোচ্চ ৬টি করে স্বয়ংক্রিয়ভাবে ভাগ করা হয়েছে
                 </p>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
-                    setSheetModalUrl(null);
+                    setSheetModalUrls([]);
                     void handleDirectPrint();
                   }}
                   className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500"
                 >
-                  <Printer className="h-3.5 w-3.5" /> প্রিন্ট
+                  <Printer className="h-3.5 w-3.5" /> সব প্রিন্ট
                 </button>
                 <button
                   type="button"
                   onClick={() => {
-                    setSheetModalUrl(null);
+                    setSheetModalUrls([]);
                     void downloadCardsPng();
                   }}
                   className="inline-flex items-center gap-1 rounded-lg bg-slate-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-600"
                 >
-                  <Download className="h-3.5 w-3.5" /> PNG
+                  <Download className="h-3.5 w-3.5" /> PNG ({sheetModalUrls.length})
                 </button>
                 <button
                   type="button"
                   onClick={() => {
-                    setSheetModalUrl(null);
+                    setSheetModalUrls([]);
                     void downloadSheetPdf();
                   }}
                   className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500"
                 >
-                  <FileText className="h-3.5 w-3.5" /> PDF
+                  <FileText className="h-3.5 w-3.5" /> PDF ({sheetModalUrls.length} পেজ)
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSheetModalUrl(null)}
+                  onClick={() => setSheetModalUrls([])}
                   className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
             </div>
-            <div className="flex-1 overflow-auto rounded-xl bg-slate-950 p-3">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={sheetModalUrl}
-                alt="A4 NID Print Sheet Preview"
-                className="mx-auto max-h-[72vh] w-auto rounded bg-white shadow-lg"
-              />
+            <div className="flex-1 space-y-5 overflow-auto rounded-xl bg-slate-950 p-4">
+              {sheetModalUrls.map((url, idx) => {
+                const startCard = idx * MAX_NIDS_PER_PAGE + 1;
+                const endCard = Math.min(
+                  (idx + 1) * MAX_NIDS_PER_PAGE,
+                  totalNidsToPrint
+                );
+                const countOnPage = Math.max(0, endCard - startCard + 1);
+                return (
+                  <div key={idx} className="space-y-2">
+                    <div className="flex items-center justify-between text-xs font-bold text-slate-300">
+                      <span>
+                        পেজ {idx + 1} / {sheetModalUrls.length} ({countOnPage}টি NID)
+                      </span>
+                      <a
+                        href={url}
+                        download={`nid-page-${idx + 1}.png`}
+                        className="rounded bg-slate-800 px-2.5 py-1 text-[11px] text-emerald-400 hover:bg-slate-700"
+                      >
+                        এই পেজ PNG ডাউনলোড
+                      </a>
+                    </div>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={url}
+                      alt={`A4 NID Print Sheet Page ${idx + 1}`}
+                      className="mx-auto max-h-[68vh] w-auto rounded bg-white shadow-lg"
+                    />
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
