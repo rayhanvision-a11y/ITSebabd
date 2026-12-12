@@ -33,7 +33,7 @@ export default function AffidavitMakerPage() {
   const [courtName, setCourtName] = useState(
     "বিজ্ঞ জুডিসিয়াল ম্যাজিস্ট্রেট / নোটারি পাবলিক কার্যালয়, ঢাকা"
   );
-  const [stampMargin, setStampMargin] = useState(true);
+  const [stampMarginIn, setStampMarginIn] = useState(3.8);
   const [paperSize, setPaperSize] = useState<"legal" | "a4">("legal");
   const [fields, setFields] = useState({
     name: "মোঃ মেহেদী হাসান ফয়সাল",
@@ -50,7 +50,7 @@ export default function AffidavitMakerPage() {
   const generatedBody = tpl.body(fields);
 
   const downloadDoc = () => {
-    const topSpace = stampMargin ? "3.5in" : "0.7in";
+    const topSpace = `${stampMarginIn}in`;
     const html = `
       <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word'>
       <head><meta charset='utf-8'><title>${tpl.heading}</title></head>
@@ -156,24 +156,49 @@ export default function AffidavitMakerPage() {
             />
           </div>
 
-          <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5 text-xs">
-            <label className="flex items-center gap-2 font-semibold text-emerald-900">
-              <input
-                type="checkbox"
-                checked={stampMargin}
-                onChange={(e) => setStampMargin(e.target.checked)}
-                className="h-4 w-4 accent-emerald-600"
-              />
-              নন-জুডিসিয়াল স্ট্যাম্প টপ মার্জিন (৩.৫ ইঞ্চি)
-            </label>
-            <select
-              value={paperSize}
-              onChange={(e) => setPaperSize(e.target.value as "legal" | "a4")}
-              className="rounded-lg border border-emerald-200 bg-white px-2 py-1 text-xs font-semibold"
-            >
-              <option value="legal">Legal</option>
-              <option value="a4">A4</option>
-            </select>
+          <div className="space-y-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-emerald-900">
+                স্ট্যাম্প পেপার টপ মার্জিন ({stampMarginIn.toFixed(1)} ইঞ্চি)
+              </span>
+              <select
+                value={paperSize}
+                onChange={(e) => setPaperSize(e.target.value as "legal" | "a4")}
+                className="rounded-lg border border-emerald-200 bg-white px-2 py-1 text-xs font-semibold"
+              >
+                <option value="legal">Legal (স্ট্যাম্প)</option>
+                <option value="a4">A4</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[
+                { label: "১০০/৩০০৳ স্ট্যাম্প (3.8\")", val: 3.8 },
+                { label: "কোর্ট/কার্টিজ (2.5\")", val: 2.5 },
+                { label: "সাধারণ পেপার (0.5\")", val: 0.5 },
+              ].map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  onClick={() => setStampMarginIn(p.val)}
+                  className={`rounded-lg border px-2 py-1.5 text-[10px] font-bold transition ${
+                    Math.abs(stampMarginIn - p.val) < 0.05
+                      ? "border-emerald-600 bg-emerald-600 text-white"
+                      : "border-emerald-200 bg-white text-emerald-900 hover:bg-emerald-100"
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <input
+              type="range"
+              min={0.5}
+              max={5}
+              step={0.1}
+              value={stampMarginIn}
+              onChange={(e) => setStampMarginIn(Number(e.target.value))}
+              className="w-full accent-emerald-600"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-2.5 pt-1">
@@ -197,9 +222,12 @@ export default function AffidavitMakerPage() {
         {/* Live Stamp Preview */}
         <div className="lg:col-span-7">
           <div className="mx-auto max-w-[700px] rounded-xl border border-slate-300 bg-white p-10 shadow-sm print:border-0 print:shadow-none">
-            {stampMargin && (
-              <div className="mb-6 flex h-44 items-center justify-center rounded-lg border-2 border-dashed border-amber-300 bg-amber-50/40 text-xs font-semibold text-amber-800 print:border-0 print:bg-transparent print:text-transparent">
-                নন-জুডিসিয়াল স্ট্যাম্পের উপরের অংশ (প্রিন্টের সময় ফাঁকা থাকবে)
+            {stampMarginIn > 0.6 && (
+              <div
+                style={{ height: `${stampMarginIn}in` }}
+                className="mb-4 flex items-center justify-center rounded-lg border-2 border-dashed border-amber-300 bg-amber-50/40 text-xs font-semibold text-amber-800 print:border-0 print:bg-transparent print:text-transparent"
+              >
+                স্ট্যাম্প পেপারের উপরের অংশ — {stampMarginIn.toFixed(1)} ইঞ্চি (প্রিন্টের সময় ফাঁকা থাকবে)
               </div>
             )}
 

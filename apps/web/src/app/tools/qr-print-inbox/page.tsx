@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import {
   QrCode,
@@ -33,6 +34,22 @@ interface DropItem {
 }
 
 export default function QrPrintInboxPage() {
+  const router = useRouter();
+  const sendToTool = (item: DropItem, path: string) => {
+    try {
+      sessionStorage.setItem(
+        "itsebabd_qr_transfer",
+        JSON.stringify({
+          url: item.fileUrl,
+          name: item.fileName,
+          mimeType: item.mimeType,
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+    router.push(path);
+  };
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [shopName, setShopName] = useState("");
   const [shopCode, setShopCode] = useState("");
@@ -305,11 +322,42 @@ export default function QrPrintInboxPage() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {isImg && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              sendToTool(item, "/tools/id-card-layout")
+                            }
+                            className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100"
+                          >
+                            → NID Print
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              sendToTool(item, "/tools/document-scan")
+                            }
+                            className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
+                          >
+                            → A4 Print
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              sendToTool(item, "/tools/bulk-passport")
+                            }
+                            className="rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] font-bold text-sky-700 hover:bg-sky-100"
+                          >
+                            → Passport
+                          </button>
+                        </>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleOneClickPrint(item)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
                       >
                         <Printer className="h-3.5 w-3.5" />
                         প্রিন্ট করুন

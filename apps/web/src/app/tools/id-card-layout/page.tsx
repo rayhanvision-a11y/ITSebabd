@@ -199,6 +199,30 @@ export default function NidPrintReadyPage() {
 
   const activeSet = sets[activeSetIdx] ?? sets[0];
 
+  // Auto-receive image sent from QR Print Inbox
+  useEffect(() => {
+    const id = setTimeout(async () => {
+      try {
+        const raw = sessionStorage.getItem("itsebabd_qr_transfer");
+        if (!raw) return;
+        sessionStorage.removeItem("itsebabd_qr_transfer");
+        const parsed = JSON.parse(raw) as { url?: string };
+        if (!parsed.url) return;
+        const { croppedUrl } = await autoCropNidImage(parsed.url);
+        setSets((prev) =>
+          prev.map((s, idx) =>
+            idx === 0
+              ? { ...s, front: { ...DEFAULT_SIDE(parsed.url!), croppedUrl } }
+              : s
+          )
+        );
+      } catch {
+        // ignore invalid transfer
+      }
+    }, 0);
+    return () => clearTimeout(id);
+  }, []);
+
   const isPdfFile = (file: File) =>
     file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
 
@@ -219,9 +243,9 @@ export default function NidPrintReadyPage() {
         back:
           item.backRawUrl && item.backCroppedUrl
             ? {
-                ...DEFAULT_SIDE(item.backRawUrl),
-                croppedUrl: item.backCroppedUrl,
-              }
+              ...DEFAULT_SIDE(item.backRawUrl),
+              croppedUrl: item.backCroppedUrl,
+            }
             : null,
       }));
       setSets((prev) => {
@@ -306,18 +330,18 @@ export default function NidPrintReadyPage() {
     const nextFront =
       (targetSide === "both" || targetSide === "front") && current.front
         ? {
-            ...current.front,
-            croppedUrl: (await autoCropNidImage(current.front.rawUrl))
-              .croppedUrl,
-          }
+          ...current.front,
+          croppedUrl: (await autoCropNidImage(current.front.rawUrl))
+            .croppedUrl,
+        }
         : current.front;
     const nextBack =
       (targetSide === "both" || targetSide === "back") && current.back
         ? {
-            ...current.back,
-            croppedUrl: (await autoCropNidImage(current.back.rawUrl))
-              .croppedUrl,
-          }
+          ...current.back,
+          croppedUrl: (await autoCropNidImage(current.back.rawUrl))
+            .croppedUrl,
+        }
         : current.back;
 
     setSets((prev) =>
@@ -861,11 +885,10 @@ export default function NidPrintReadyPage() {
                 <div
                   key={s.id}
                   onClick={() => setActiveSetIdx(idx)}
-                  className={`cursor-pointer rounded-xl border p-2.5 transition ${
-                    idx === activeSetIdx
+                  className={`cursor-pointer rounded-xl border p-2.5 transition ${idx === activeSetIdx
                       ? "border-emerald-500 bg-emerald-50/70 dark:bg-emerald-500/10"
                       : "border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900/60 dark:hover:border-slate-700"
-                  }`}
+                    }`}
                 >
                   <div className="mb-2 flex items-center justify-between gap-1">
                     <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">
@@ -986,11 +1009,10 @@ export default function NidPrintReadyPage() {
                     key={n}
                     type="button"
                     onClick={() => setCopiesPerPage(n)}
-                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
-                      copiesPerPage === n
+                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${copiesPerPage === n
                         ? "border-emerald-600 bg-emerald-600 text-white shadow-xs"
                         : "border-emerald-200 bg-white text-slate-700 hover:bg-emerald-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                    }`}
+                      }`}
                   >
                     {n}
                   </button>
@@ -1198,11 +1220,10 @@ export default function NidPrintReadyPage() {
                 <button
                   key={t.id}
                   onClick={() => setTargetSide(t.id as typeof targetSide)}
-                  className={`rounded-lg py-2 text-xs font-semibold transition ${
-                    targetSide === t.id
+                  className={`rounded-lg py-2 text-xs font-semibold transition ${targetSide === t.id
                       ? "bg-white text-emerald-700 shadow-xs ring-1 ring-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300"
                       : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-                  }`}
+                    }`}
                 >
                   {t.label}
                 </button>
@@ -1220,8 +1241,8 @@ export default function NidPrintReadyPage() {
                 {targetSide === "both"
                   ? "উভয় পাশ"
                   : targetSide === "front"
-                  ? "ফ্রন্ট"
-                  : "ব্যাক"}
+                    ? "ফ্রন্ট"
+                    : "ব্যাক"}
               </span>
             </div>
 
@@ -1319,11 +1340,10 @@ export default function NidPrintReadyPage() {
                     key={n}
                     type="button"
                     onClick={() => setCopiesPerPage(n)}
-                    className={`rounded-lg border py-1.5 text-xs font-bold transition ${
-                      copiesPerPage === n
+                    className={`rounded-lg border py-1.5 text-xs font-bold transition ${copiesPerPage === n
                         ? "border-emerald-600 bg-emerald-600 text-white"
                         : "border-slate-200 bg-white text-slate-700 hover:border-emerald-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                    }`}
+                      }`}
                   >
                     {n}টি
                   </button>
@@ -1340,21 +1360,19 @@ export default function NidPrintReadyPage() {
               <div className="mt-1 grid grid-cols-2 gap-1.5">
                 <button
                   onClick={() => setPrintLayout("side-by-side")}
-                  className={`rounded-lg border py-1.5 text-xs font-semibold ${
-                    printLayout === "side-by-side"
+                  className={`rounded-lg border py-1.5 text-xs font-semibold ${printLayout === "side-by-side"
                       ? "border-emerald-600 bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
                       : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
-                  }`}
+                    }`}
                 >
                   পাশাপাশি
                 </button>
                 <button
                   onClick={() => setPrintLayout("stacked")}
-                  className={`rounded-lg border py-1.5 text-xs font-semibold ${
-                    printLayout === "stacked"
+                  className={`rounded-lg border py-1.5 text-xs font-semibold ${printLayout === "stacked"
                       ? "border-emerald-600 bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
                       : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
-                  }`}
+                    }`}
                 >
                   উপরে-নিচে
                 </button>

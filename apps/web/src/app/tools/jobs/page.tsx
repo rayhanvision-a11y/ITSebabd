@@ -227,6 +227,12 @@ export default function JobsPage() {
             {syncing ? "সিঙ্ক হচ্ছে..." : "লাইভ সিঙ্ক"}
           </button>
           <Link
+            href="/tools/age-calculator"
+            className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-800 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
+          >
+            বয়স ক্যালকুলেটর →
+          </Link>
+          <Link
             href="/tools/image-resizer"
             className="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
           >

@@ -43,12 +43,12 @@ export const CATEGORY_GROUPS: {
   enTitle: string;
   count: number;
 }[] = [
-  { id: "photo", bnTitle: "ছবি ও প্রিন্টিং", enTitle: "Photo & Print", count: 6 },
+  { id: "photo", bnTitle: "ছবি ও প্রিন্টিং", enTitle: "Photo & Print", count: 8 },
   {
     id: "career",
     bnTitle: "চাকরি, CV ও ভর্তি",
     enTitle: "Career & Education",
-    count: 5,
+    count: 6,
   },
   {
     id: "document",
@@ -147,6 +147,39 @@ export const TOOLS: ToolItem[] = [
     tag: "নতুন",
     iconImage: "/tool-icons/photo-card.png",
     iconName: "Image",
+  },
+  {
+    id: "birth-cert-print",
+    title: "Birth Cert & e-TIN",
+    bnTitle: "জন্মনিবন্ধন ও e-TIN প্রিন্ট",
+    description: "Auto-crop BRIS Birth Cert, e-TIN & Vaccine PDF to A4 or Smart Card.",
+    href: "/tools/birth-cert-print",
+    category: "photo",
+    badge: "Free",
+    tag: "নতুন",
+    iconName: "FileScan",
+  },
+  {
+    id: "bulk-passport",
+    title: "Bulk Passport Sheet",
+    bnTitle: "বাল্ক পাসপোর্ট ফটো",
+    description: "Print multiple people's passport & stamp photos on 1 A4/4R sheet.",
+    href: "/tools/bulk-passport",
+    category: "photo",
+    badge: "Free",
+    tag: "নতুন",
+    iconName: "Users",
+  },
+  {
+    id: "age-calculator",
+    title: "Job Age Calculator",
+    bnTitle: "বয়স ক্যালকুলেটর (চাকরি)",
+    description: "Calculate exact BD Govt job age (18-32/40 quota checker).",
+    href: "/tools/age-calculator",
+    category: "career",
+    badge: "Free",
+    tag: "নতুন",
+    iconName: "Calculator",
   },
 
   // 2. Career & Education (5)

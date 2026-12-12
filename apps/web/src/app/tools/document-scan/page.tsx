@@ -173,6 +173,26 @@ export default function DocumentScanPage() {
     if (imageSrc) processCanvas();
   }, [imageSrc, processCanvas]);
 
+  // Auto-receive image sent from QR Print Inbox
+  useEffect(() => {
+    const id = setTimeout(async () => {
+      try {
+        const raw = sessionStorage.getItem("itsebabd_qr_transfer");
+        if (!raw) return;
+        sessionStorage.removeItem("itsebabd_qr_transfer");
+        const parsed = JSON.parse(raw) as { url?: string };
+        if (!parsed.url) return;
+        setRawSrc(parsed.url);
+        const res = await autoCropDocumentImage(parsed.url);
+        setWasAutoCropped(res.cropped);
+        loadIntoImage(res.croppedUrl);
+      } catch {
+        // ignore invalid transfer
+      }
+    }, 0);
+    return () => clearTimeout(id);
+  }, [loadIntoImage]);
+
   const runImageToText = async () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
